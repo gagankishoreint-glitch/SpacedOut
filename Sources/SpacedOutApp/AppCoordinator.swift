@@ -8,6 +8,7 @@ enum AlertResolutionAction: Sendable {
     case complete
     case dismiss
     case snooze(seconds: Int)
+    case startTwoMinutes
 }
 
 @MainActor
@@ -34,9 +35,12 @@ final class AppCoordinator {
     private var utilityWindowManager: UtilityWindowManager?
 
     private var evaluationTimer: Timer?
+    private var scheduledRepeatInterval: TimeInterval?
+    private var nextLastSeenWriteAt: Date?
+    private var nextSyncRetryAt: Date?
     private var wakeObserver: NSObjectProtocol?
-    private var tickCounter: Int = 0
     private var didStart = false
+    private var hasCompletedInitialAppleReconciliation = false
     private var confirmedTermination = false
     private var didReplyToTermination = false
 
@@ -76,30 +80,13 @@ final class AppCoordinator {
 
         notifications.configure()
         notifications.onAction = { [weak self] reminderID, actionID in
-            guard let self else { return }
-            if NotificationService.isCompleteAction(actionID) {
-                self.resolveAlert(id: reminderID, action: .complete)
-            } else if NotificationService.isSnoozeAction(actionID) {
-                self.resolveAlert(id: reminderID, action: .snooze(seconds: 300))
-            } else {
-                self.showFloatingWidget(focusInput: false)
-            }
+            self?.handleNotificationAction(reminderID: reminderID, actionID: actionID)
         }
 
         remindersSync.onExternalStoreChanged = { [weak self] in
             Task { @MainActor [weak self] in
                 await self?.reconcileAppleSyncNow()
             }
-        }
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.notifications.requestPermissionIfNeeded()
-            await self.remindersSync.requestDefaultAccessIfNeeded(
-                reminders: self.engine.settings.appleRemindersSyncEnabled,
-                calendar: self.engine.settings.appleCalendarSyncEnabled
-            )
-            await self.reconcileAppleSyncNow()
         }
 
         floatingWidgetController = FloatingWidgetController(coordinator: self)
@@ -117,32 +104,31 @@ final class AppCoordinator {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.evaluateTimersNow()
                 await self?.reconcileAppleSyncNow()
+                self?.evaluateTimersNow()
             }
         }
 
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.handleTick()
-            }
-        }
-        timer.tolerance = 0.15
-        RunLoop.main.add(timer, forMode: .common)
-        evaluationTimer = timer
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.engine.reconcileExistingFromSyncProvider()
+            self.completeStartupReconciliation()
 
-        let hadPreexistingOverdue = !engine.triggeredQueue.isEmpty
-        evaluateTimersNow()
-        if hadPreexistingOverdue {
-            handleTriggeredBatch(engine.triggeredQueue)
-        } else {
-            refreshAlertPresentation()
+            await self.notifications.requestPermissionIfNeeded()
+            await self.remindersSync.requestDefaultAccessIfNeeded(
+                reminders: self.engine.settings.appleRemindersSyncEnabled,
+                calendar: self.engine.settings.appleCalendarSyncEnabled
+            )
+            await self.reconcileAppleSyncNow()
         }
     }
 
     func shutdown() {
         evaluationTimer?.invalidate()
         evaluationTimer = nil
+        scheduledRepeatInterval = nil
+        nextLastSeenWriteAt = nil
+        nextSyncRetryAt = nil
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
             self.wakeObserver = nil
@@ -221,7 +207,7 @@ final class AppCoordinator {
             hideFloatingWidget()
         case .widgetOnly:
             statusBarController?.closePopover()
-            statusBarController?.setVisible(false)
+            statusBarController?.setVisible(lastHotkeyError != nil)
             showFloatingWidget(focusInput: false)
         }
     }
@@ -293,14 +279,18 @@ final class AppCoordinator {
         title: String? = nil,
         durationSeconds: Int? = nil,
         targetDate: Date? = nil,
-        accent: AccentPreset? = nil
+        accent: AccentPreset? = nil,
+        firstStep: String? = nil,
+        privateReason: String? = nil
     ) {
         engine.updateReminder(
             id: id,
             title: title,
             durationSeconds: durationSeconds,
             targetDate: targetDate,
-            accent: accent
+            accent: accent,
+            firstStep: firstStep,
+            privateReason: privateReason
         )
         soundHaptics.performHaptic(.alignment, enabled: engine.settings.hapticsEnabled)
         statusBarController?.refreshStatusTitle()
@@ -315,6 +305,19 @@ final class AppCoordinator {
     }
 
     func resolveAlert(id: UUID, action: AlertResolutionAction) {
+        var clearDeliveredNotification = true
+        if isFullScreenAlertActive {
+            switch action {
+            case .complete:
+                break
+            case .startTwoMinutes, .snooze:
+                guard currentAlertItem?.id == id,
+                      currentAlertItem?.isHelpStartEnabled == true else { return }
+            case .dismiss:
+                return
+            }
+        }
+
         if let preview = testPreviewReminder, preview.id == id {
             testPreviewReminder = nil
             soundHaptics.performHaptic(.levelChange, enabled: engine.settings.hapticsEnabled)
@@ -331,11 +334,53 @@ final class AppCoordinator {
         case .snooze(let seconds):
             engine.snoozeReminder(id: id, addedSeconds: seconds)
             soundHaptics.performHaptic(.alignment, enabled: engine.settings.hapticsEnabled)
+        case .startTwoMinutes:
+            clearDeliveredNotification = engine.startHelpTimer(id: id)
         }
 
-        notifications.clearDelivered(for: id)
+        if clearDeliveredNotification {
+            notifications.clearDelivered(for: id)
+        }
         statusBarController?.refreshStatusTitle()
         refreshAlertPresentation()
+    }
+
+    private func handleNotificationAction(reminderID: UUID, actionID: String) {
+        if NotificationService.isDismissAction(actionID) {
+            return
+        }
+
+        let isStartAction = NotificationService.isStartAction(actionID)
+        let isLaterAction = NotificationService.isLaterAction(actionID)
+        let isAlreadyDoneAction = NotificationService.isAlreadyDoneAction(actionID)
+        if !NotificationService.isCompleteAction(actionID)
+            && !NotificationService.isSnoozeAction(actionID)
+            && !isStartAction
+            && !isLaterAction
+            && !isAlreadyDoneAction {
+            guard engine.reminders.contains(where: { $0.id == reminderID }) else {
+                notifications.clearDelivered(for: reminderID)
+                return
+            }
+            showPrimaryReminderSurface()
+            return
+        }
+
+        guard engine.triggeredQueue.contains(where: { $0.id == reminderID }) else {
+            notifications.clearDelivered(for: reminderID)
+            return
+        }
+        if NotificationService.isCompleteAction(actionID) || isAlreadyDoneAction {
+            resolveAlert(id: reminderID, action: .complete)
+        } else if NotificationService.isSnoozeAction(actionID) || isLaterAction {
+            resolveAlert(id: reminderID, action: .snooze(seconds: 300))
+        } else if isStartAction {
+            resolveAlert(id: reminderID, action: .startTwoMinutes)
+        }
+    }
+
+    func primaryAlertAction(for item: ReminderItem) -> AlertResolutionAction {
+        item.isHelpStartEnabled ? .startTwoMinutes : .complete
     }
 
     func previewFullScreenAlert() {
@@ -369,10 +414,16 @@ final class AppCoordinator {
         if success {
             lastHotkeyError = nil
             engine.updateSettings { $0.globalShortcut = binding }
+            if engine.settings.displayMode == .widgetOnly {
+                statusBarController?.setVisible(false)
+            }
         } else {
             lastHotkeyError = "Could not register \(binding.displayString). Another app or macOS shortcut may already own it."
             _ = hotkeyManager.register(binding: engine.settings.globalShortcut) { [weak self] in
                 self?.togglePrimaryViaHotkey()
+            }
+            if engine.settings.displayMode == .widgetOnly {
+                statusBarController?.setVisible(true)
             }
         }
         return success
@@ -383,12 +434,18 @@ final class AppCoordinator {
             self?.togglePrimaryViaHotkey()
         }
         lastHotkeyError = ok ? nil : "Global hotkey \(engine.settings.globalShortcut.displayString) is unavailable (already claimed by another app)."
+        if !ok, engine.settings.displayMode == .widgetOnly {
+            statusBarController?.setVisible(true)
+        }
     }
 
     func updateAppleRemindersEnabled(_ enabled: Bool) async {
         if enabled {
             let granted = await remindersSync.requestAccess()
             engine.updateSettings { $0.appleRemindersSyncEnabled = granted }
+            if granted {
+                await reconcileAppleSyncNow()
+            }
         } else {
             engine.updateSettings { $0.appleRemindersSyncEnabled = false }
         }
@@ -398,22 +455,50 @@ final class AppCoordinator {
         if enabled {
             let granted = await remindersSync.requestCalendarAccess()
             engine.updateSettings { $0.appleCalendarSyncEnabled = granted }
+            if granted {
+                await reconcileAppleSyncNow()
+            }
         } else {
             engine.updateSettings { $0.appleCalendarSyncEnabled = false }
         }
     }
 
     func reconcileAppleSyncNow() async {
-        await engine.reconcileAllFromSyncProvider()
+        if hasCompletedInitialAppleReconciliation {
+            let errors = await engine.reconcileAllFromSyncProvider()
+            if !errors.isEmpty {
+                remindersSync.lastSyncError = errors.joined(separator: "; ")
+            }
+        } else {
+            await engine.reconcileExistingFromSyncProvider()
+            completeStartupReconciliation()
+        }
         statusBarController?.refreshStatusTitle()
         refreshAlertPresentation()
+        rescheduleEvaluationTimer()
+    }
+
+    private func completeStartupReconciliation() {
+        guard !hasCompletedInitialAppleReconciliation else { return }
+        let preexistingOverdue = engine.triggeredQueue
+        hasCompletedInitialAppleReconciliation = true
+        _ = evaluateTimersNow()
+        if !preexistingOverdue.isEmpty {
+            handleTriggeredBatch(preexistingOverdue)
+        } else {
+            refreshAlertPresentation()
+        }
+        rescheduleEvaluationTimer()
     }
 
     func requestIntentionalQuit() {
+        guard !isFullScreenAlertActive else { return }
         NSApp.terminate(nil)
     }
 
     func handleApplicationShouldTerminate() -> NSApplication.TerminateReply {
+        guard !isFullScreenAlertActive else { return .terminateCancel }
+
         if confirmedTermination {
             return .terminateNow
         }
@@ -427,7 +512,7 @@ final class AppCoordinator {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Active Reminders Running (\(unfinished))"
-        alert.informativeText = "SpacedOut's watchdog restarts missed timers across Mac restarts and force-quits. You can remove timers now, or allow quitting until your next reboot."
+        alert.informativeText = "SpacedOut's watchdog restarts missed timers across Mac restarts and force-quits. You can remove timers now, or allow quitting until your next reboot. Only enabled Apple sync destinations are updated or removed."
         alert.addButton(withTitle: "Keep Running")
         alert.addButton(withTitle: "Quit Until Reboot")
         alert.addButton(withTitle: "Remove Timers & Quit")
@@ -453,32 +538,39 @@ final class AppCoordinator {
                         )
                     }
                 : []
-            engine.removeAllActiveRemindersForQuit(syncExternally: false)
-            watchdog.syncStateAndWait(armed: false)
-            confirmedTermination = true
-
             guard !syncTargets.isEmpty else {
+                engine.removeAllActiveRemindersForQuit(syncExternally: false)
+                watchdog.syncStateAndWait(armed: false)
+                confirmedTermination = true
                 return .terminateNow
             }
 
+            didReplyToTermination = false
             Task { @MainActor [weak self] in
-                if let sync = self?.remindersSync {
-                    for target in syncTargets {
-                        await sync.syncDeleted(
-                            reminderID: target.reminderID,
-                            calendarEventID: target.calendarEventID
-                        )
+                guard let self else {
+                NSApp.reply(toApplicationShouldTerminate: false)
+                return
+                }
+
+                var syncFailure: String?
+                for target in syncTargets {
+                    if let error = await self.remindersSync.syncDeleted(
+                        reminderID: target.reminderID,
+                        calendarEventID: target.calendarEventID
+                    ) {
+                        syncFailure = error
                     }
                 }
-                self?.finishDeferredTermination()
-            }
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                if let self {
-                    self.finishDeferredTermination()
-                } else {
-                    NSApp.reply(toApplicationShouldTerminate: true)
+
+                if let syncFailure {
+                self.cancelDeferredTerminationBecauseSyncFailed(syncFailure)
+                return
                 }
+
+                self.engine.removeAllActiveRemindersForQuit(syncExternally: false)
+                self.watchdog.syncStateAndWait(armed: false)
+                self.confirmedTermination = true
+                self.finishDeferredTermination()
             }
             return .terminateLater
         default:
@@ -492,6 +584,38 @@ final class AppCoordinator {
         NSApp.reply(toApplicationShouldTerminate: true)
     }
 
+    private func cancelDeferredTerminationBecauseSyncFailed(_ message: String) {
+        guard !didReplyToTermination else { return }
+        didReplyToTermination = true
+        NSApp.reply(toApplicationShouldTerminate: false)
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Apple Sync Could Not Finish"
+        alert.informativeText = "\(message)\n\nYour local reminders were kept. Resolve the sync issue and try again."
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    func resetAllData() {
+        if LaunchAtLoginService.isAvailableInCurrentBundle {
+            _ = LaunchAtLoginService.setEnabled(false)
+        }
+        engine.resetAllData()
+        selectedDialMinutes = engine.settings.defaultDurationMinutes
+        registerCurrentHotkey()
+        applyDisplayMode(engine.settings.displayMode)
+    }
+
+    func showPrimaryReminderSurface() {
+        if engine.settings.displayMode == .menuBarOnly {
+            statusBarController?.openPopover()
+        } else {
+            showFloatingWidget(focusInput: false)
+        }
+    }
+
     func exportICS() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "SpacedOut-Reminders.ics"
@@ -502,10 +626,14 @@ final class AppCoordinator {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let content = ICSExporter.export(
-            reminders: engine.activeOrPausedReminders,
+            reminders: engine.reminders.filter { $0.status == .active || $0.status == .triggered },
             history: engine.history
         )
-        try? content.write(to: url, atomically: true, encoding: .utf8)
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            presentExportError(error)
+        }
     }
 
     func exportActivityLog() {
@@ -518,7 +646,21 @@ final class AppCoordinator {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let content = engine.exportActivityLogText()
-        try? content.write(to: url, atomically: true, encoding: .utf8)
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            presentExportError(error)
+        }
+    }
+
+    private func presentExportError(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Export Could Not Be Saved"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     var currentAlertItem: ReminderItem? {
@@ -531,16 +673,98 @@ final class AppCoordinator {
     }
 
     private func handleTick() {
-        tickCounter &+= 1
-        evaluateTimersNow()
-        if tickCounter % 60 == 0 {
+        let now = Date()
+        _ = evaluateTimersNow()
+        if let nextLastSeenWriteAt, now >= nextLastSeenWriteAt {
             engine.touchLastSeen()
+            self.nextLastSeenWriteAt = now.addingTimeInterval(300)
         }
+        if let nextSyncRetryAt, now >= nextSyncRetryAt {
+            self.nextSyncRetryAt = now.addingTimeInterval(60)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let errors = await self.engine.retryPendingSyncDeletions()
+                if !errors.isEmpty {
+                    self.remindersSync.lastSyncError = errors.joined(separator: "; ")
+                }
+                if self.engine.pendingSyncDeletions.isEmpty {
+                    self.nextSyncRetryAt = nil
+                }
+                self.rescheduleEvaluationTimer()
+            }
+        }
+        rescheduleEvaluationTimer()
     }
 
-    private func evaluateTimersNow() {
-        _ = engine.evaluateDueReminders()
+    private func rescheduleEvaluationTimer() {
+        guard didStart, hasCompletedInitialAppleReconciliation else { return }
+
+        let now = Date()
+        if engine.reminders.isEmpty {
+            nextLastSeenWriteAt = nil
+        } else if nextLastSeenWriteAt == nil {
+            nextLastSeenWriteAt = now.addingTimeInterval(300)
+        }
+
+        if engine.pendingSyncDeletions.isEmpty {
+            nextSyncRetryAt = nil
+        } else if nextSyncRetryAt == nil {
+            nextSyncRetryAt = now.addingTimeInterval(60)
+        }
+
+        let needsStatusCountdown = engine.settings.displayMode != .widgetOnly
+            && (engine.earliestActiveReminder != nil || !engine.triggeredQueue.isEmpty)
+        let repeatInterval: TimeInterval? = needsStatusCountdown ? 1 : nil
+        let nextFireDate: Date?
+        if let repeatInterval {
+            nextFireDate = now.addingTimeInterval(repeatInterval)
+        } else {
+            let scheduledDates = [
+                engine.nextEvaluationDate,
+                nextLastSeenWriteAt,
+                nextSyncRetryAt
+            ].compactMap { $0 }
+            nextFireDate = scheduledDates.min()
+        }
+
+        guard let nextFireDate else {
+            evaluationTimer?.invalidate()
+            evaluationTimer = nil
+            scheduledRepeatInterval = nil
+            return
+        }
+
+        if let evaluationTimer, evaluationTimer.isValid,
+           scheduledRepeatInterval == repeatInterval {
+            if repeatInterval != nil
+                || abs(evaluationTimer.fireDate.timeIntervalSince(nextFireDate)) < 0.5 {
+                return
+            }
+        }
+
+        evaluationTimer?.invalidate()
+        let fireDate = max(now.addingTimeInterval(0.05), nextFireDate)
+        let timer = Timer(
+            fire: fireDate,
+            interval: repeatInterval ?? 0,
+            repeats: repeatInterval != nil
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleTick()
+            }
+        }
+        timer.tolerance = repeatInterval == nil ? 1 : 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        evaluationTimer = timer
+        scheduledRepeatInterval = repeatInterval
+    }
+
+    @discardableResult
+    private func evaluateTimersNow() -> [ReminderItem] {
+        guard hasCompletedInitialAppleReconciliation else { return [] }
+        let triggered = engine.evaluateDueReminders()
         statusBarController?.refreshStatusTitle()
+        return triggered
     }
 
     private func wireEngineCallbacks() {
@@ -559,10 +783,12 @@ final class AppCoordinator {
         engine.onRemindersChanged = { [weak self] in
             guard let self else { return }
             self.watchdog.syncState(armed: self.engine.shouldArmWatchdog)
+            self.rescheduleEvaluationTimer()
         }
 
         engine.onSettingsChanged = { [weak self] settings in
             guard let self else { return }
+            self.refreshAlertPresentation()
             self.remindersSync.configure(
                 remindersEnabled: settings.appleRemindersSyncEnabled,
                 remindersListName: settings.appleRemindersListName,
@@ -574,6 +800,7 @@ final class AppCoordinator {
             self.statusBarController?.applySettings(settings)
             self.applyActivationPolicy(showDockIcon: settings.showDockIcon)
             self.watchdog.syncState(armed: self.engine.shouldArmWatchdog)
+            self.rescheduleEvaluationTimer()
         }
     }
 
@@ -588,19 +815,23 @@ final class AppCoordinator {
             refreshAlertPresentation()
         } else {
             for item in triggered {
-                notifications.postDueBanner(for: item)
+                notifications.postDueBanner(for: item, soundEnabled: engine.settings.soundEnabled)
             }
-            if engine.settings.displayMode != .menuBarOnly {
+            if engine.settings.displayMode != .menuBarOnly && !engine.settings.presentationSafeMode {
                 showFloatingWidget(focusInput: false)
             }
         }
     }
 
-    func refreshAlertPresentation() {
-        let shouldShowOverlay = currentAlertItem != nil
-            && (testPreviewReminder != nil || (engine.settings.notificationStyle != .bannerOnly && !engine.settings.presentationSafeMode))
+    var isFullScreenAlertActive: Bool {
+        currentAlertItem != nil
+            && (testPreviewReminder != nil
+                || (engine.settings.notificationStyle != .bannerOnly && !engine.settings.presentationSafeMode))
+    }
 
-        if shouldShowOverlay {
+    func refreshAlertPresentation() {
+        guard hasCompletedInitialAppleReconciliation else { return }
+        if isFullScreenAlertActive {
             fullScreenAlertController?.showOrUpdate()
         } else {
             fullScreenAlertController?.dismissAll()

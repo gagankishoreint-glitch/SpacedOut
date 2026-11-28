@@ -104,7 +104,7 @@ private struct GeneralSettingsTab: View {
 
             Section("System") {
                 Toggle("Launch at Login", isOn: Binding(
-                    get: { coordinator.engine.settings.launchAtLogin },
+                    get: { LaunchAtLoginService.isEnabled },
                     set: { enabled in
                         let ok = LaunchAtLoginService.setEnabled(enabled)
                         coordinator.engine.updateSettings {
@@ -113,6 +113,12 @@ private struct GeneralSettingsTab: View {
                     }
                 ))
                 .disabled(!LaunchAtLoginService.isAvailableInCurrentBundle)
+
+                if let error = LaunchAtLoginService.lastError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
 
                 if !LaunchAtLoginService.isAvailableInCurrentBundle {
                     Text("Launch at Login activates when running the built SpacedOut.app bundle (via make run).")
@@ -131,10 +137,12 @@ private struct GeneralSettingsTab: View {
 
     @MainActor
     private func applyPresetsText() {
+        var seen = Set<Int>()
         let parsed = presetsText
             .split(whereSeparator: { $0 == "," || $0 == " " })
             .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             .map { max(1, min(999, $0)) }
+            .filter { seen.insert($0).inserted }
             .prefix(5)
         let finalPresets = parsed.isEmpty ? [5, 10, 15, 25] : Array(parsed)
         coordinator.engine.updateSettings { $0.quickPresetsMinutes = finalPresets }
@@ -251,6 +259,12 @@ private struct AlertsSettingsTab: View {
                         in: 10...120,
                         step: 5
                     )
+                }
+
+                if let permissionError = coordinator.notifications.lastPermissionError {
+                    Label(permissionError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
 
                 Toggle("Presentation / Call Safe Mode", isOn: Binding(
@@ -429,8 +443,21 @@ private struct RemindersDataSettingsTab: View {
                 ))
 
                 LabeledContent("Watchdog Status") {
-                    Text(watchdogStatusLabel)
-                        .foregroundStyle(coordinator.engine.shouldArmWatchdog ? .green : .secondary)
+                    HStack(spacing: 8) {
+                        Text(watchdogStatusLabel)
+                            .foregroundStyle(
+                                coordinator.watchdog.lastError != nil
+                                    ? .red
+                                    : (coordinator.watchdog.isAgentArmed ? .green : .secondary)
+                            )
+                        if coordinator.watchdog.lastError != nil {
+                            Button("Retry") {
+                                coordinator.watchdog.syncState(armed: coordinator.engine.shouldArmWatchdog)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
                 }
 
                 LabeledContent("Apple Screen Time") {
@@ -468,6 +495,12 @@ private struct RemindersDataSettingsTab: View {
             }
 
             Section("Export & Storage") {
+                if let persistenceError = coordinator.engine.lastPersistenceError {
+                    Label("Local data could not be saved or loaded: \(persistenceError)", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
                 LabeledContent("Calendar Export (.ics)") {
                     Button("Export Reminders & History…") {
                         coordinator.exportICS()
@@ -502,10 +535,9 @@ private struct RemindersDataSettingsTab: View {
             titleVisibility: .visible
         ) {
             Button("Reset Everything", role: .destructive) {
-                coordinator.engine.resetAllData()
+                coordinator.resetAllData()
                 listNameDraft = coordinator.engine.settings.appleRemindersListName
                 calendarNameDraft = coordinator.engine.settings.appleCalendarName
-                coordinator.applyDisplayMode(coordinator.engine.settings.displayMode)
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -515,10 +547,16 @@ private struct RemindersDataSettingsTab: View {
         if !coordinator.watchdog.isSupportedInCurrentBundle {
             return "Requires .app Bundle (make run)"
         }
-        if !coordinator.engine.settings.accountabilityWatchdogEnabled {
-            return "Disabled"
+        if let error = coordinator.watchdog.lastError {
+            return "Error: \(error)"
         }
-        return coordinator.engine.shouldArmWatchdog ? "Armed (Active Timers)" : "Standby (No Active Timers)"
+        if !coordinator.engine.settings.accountabilityWatchdogEnabled {
+            return coordinator.watchdog.isAgentArmed ? "Disarming…" : "Disabled"
+        }
+        if coordinator.engine.shouldArmWatchdog {
+            return coordinator.watchdog.isAgentArmed ? "Armed" : "Installing…"
+        }
+        return coordinator.watchdog.isAgentArmed ? "Disarming…" : "Standby (No Active Timers)"
     }
 
     @MainActor

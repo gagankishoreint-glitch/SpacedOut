@@ -107,6 +107,13 @@ public enum QuickInputParser {
         if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar) {
             return calendarMatch
         }
+        if containsExplicitCalendarDate(trimmed) {
+            return ParsedReminderInput(
+                title: cleanTitle(trimmed),
+                target: .duration(seconds: max(10, fallbackDurationSeconds)),
+                matchedExplicitTime: false
+            )
+        }
         if let clockMatch = extractClockTime(from: trimmed, now: now, calendar: calendar) {
             return clockMatch
         }
@@ -182,8 +189,13 @@ public enum QuickInputParser {
                 comps.minute = minute
                 comps.second = 0
                 if var date = calendar.date(from: comps) {
-                    if keyword == "today" && date.timeIntervalSince(now) <= 5 {
-                        date = calendar.date(byAdding: .day, value: 1, to: date) ?? date
+                    if keyword == "today" {
+                        let timeUntil = date.timeIntervalSince(now)
+                        if timeUntil <= 5, timeUntil >= -5 {
+                            date = now.addingTimeInterval(15)
+                        } else if timeUntil < -5 {
+                            return nil
+                        }
                     }
                     if date.timeIntervalSince(now) > 5 {
                         return buildDateMatch(input: input, match: match, targetDate: date, now: now)
@@ -320,7 +332,10 @@ public enum QuickInputParser {
             comps.second = 0
 
             guard var targetDate = calendar.date(from: comps) else { continue }
-            if targetDate.timeIntervalSince(now) <= 5, let nextDay = calendar.date(byAdding: .day, value: 1, to: targetDate) {
+            let timeUntil = targetDate.timeIntervalSince(now)
+            if timeUntil <= 5, timeUntil >= -5 {
+                targetDate = now.addingTimeInterval(15)
+            } else if timeUntil < -5, let nextDay = calendar.date(byAdding: .day, value: 1, to: targetDate) {
                 targetDate = nextDay
             }
 
@@ -340,6 +355,56 @@ public enum QuickInputParser {
     }
 
     private static func extractExplicitDuration(from input: String) -> ParsedReminderInput? {
+        let dayPattern = #"(?:^|\s)(?:(in|for)\s+)?(\d+(?:\.\d+)?)\s*(?:d|day|days)(?=\s|$)"#
+        if let regex = try? NSRegularExpression(pattern: dayPattern, options: [.caseInsensitive]) {
+            let nsRange = NSRange(input.startIndex..<input.endIndex, in: input)
+            for match in regex.matches(in: input, range: nsRange) {
+                guard let matchRange = Range(match.range(at: 0), in: input),
+                      let valueRange = Range(match.range(at: 2), in: input),
+                      let days = Double(input[valueRange]),
+                      (match.range(at: 1).location != NSNotFound
+                          || matchRange.lowerBound == input.startIndex
+                          || matchRange.upperBound == input.endIndex) else {
+                    continue
+                }
+                let totalSeconds = days * 86_400
+                guard totalSeconds.isFinite, (5...Double(365 * 86_400)).contains(totalSeconds) else { continue }
+                var stripped = input
+                stripped.removeSubrange(matchRange)
+                return ParsedReminderInput(
+                    title: cleanTitle(stripped),
+                    target: .duration(seconds: max(10, Int(totalSeconds.rounded()))),
+                    matchedExplicitTime: true
+                )
+            }
+        }
+
+        let minuteSecondPattern = #"(?:^|\s)(?:(?:in|for)\s+)?(\d+)\s*(?:m|min|mins|minute|minutes)\s*(\d+)\s*(?:s|sec|secs|second|seconds)(?=\s|$)"#
+        if let regex = try? NSRegularExpression(pattern: minuteSecondPattern, options: [.caseInsensitive]) {
+            let nsRange = NSRange(input.startIndex..<input.endIndex, in: input)
+            for match in regex.matches(in: input, range: nsRange) {
+                guard let matchRange = Range(match.range(at: 0), in: input) else { continue }
+                let isBoundary = matchRange.lowerBound == input.startIndex || matchRange.upperBound == input.endIndex
+                let phrase = String(input[matchRange]).trimmingCharacters(in: .whitespaces).lowercased()
+                guard isBoundary || phrase.hasPrefix("in ") || phrase.hasPrefix("for ") else { continue }
+                guard let minutesRaw = stringGroup(1, match, input),
+                      let secondsRaw = stringGroup(2, match, input),
+                      let minutes = Double(minutesRaw),
+                      let seconds = Double(secondsRaw) else { continue }
+                let totalSeconds = minutes * 60 + seconds
+                guard totalSeconds.isFinite,
+                      totalSeconds >= 5,
+                      totalSeconds <= Double(365 * 86_400) else { continue }
+                var stripped = input
+                stripped.removeSubrange(matchRange)
+                return ParsedReminderInput(
+                    title: cleanTitle(stripped),
+                    target: .duration(seconds: Int(totalSeconds.rounded())),
+                    matchedExplicitTime: true
+                )
+            }
+        }
+
         let compoundPattern = #"(?:^|\s)(?:(?:in|for)\s+)?(?:(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes))?|(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)|(\d+)\s*(?:s|sec|secs|second|seconds))(?=\s|$)"#
         let inBarePattern = #"(?:^|\s)in\s+(\d+(?:\.\d+)?)(?=\s|$)"#
 
@@ -349,7 +414,8 @@ public enum QuickInputParser {
                 guard let matchRange = Range(match.range(at: 0), in: input) else { continue }
                 // only pull durations off the start/end so titles like "review PR 42" stay untouched
                 let isBoundary = matchRange.lowerBound == input.startIndex || matchRange.upperBound == input.endIndex
-                guard isBoundary else { continue }
+                let phrase = String(input[matchRange]).trimmingCharacters(in: .whitespaces).lowercased()
+                guard isBoundary || phrase.hasPrefix("in ") || phrase.hasPrefix("for ") else { continue }
 
                 var totalSeconds: Double = 0
                 if match.range(at: 1).location != NSNotFound, let hRange = Range(match.range(at: 1), in: input), let hours = Double(input[hRange]) {
@@ -363,8 +429,10 @@ public enum QuickInputParser {
                     totalSeconds += secs
                 }
 
+                guard totalSeconds.isFinite,
+                      totalSeconds >= 5,
+                      totalSeconds <= Double(365 * 86_400) else { continue }
                 let clamped = Int(totalSeconds.rounded())
-                guard clamped >= 5, clamped <= 24 * 3600 else { continue }
 
                 var stripped = input
                 stripped.removeSubrange(matchRange)
@@ -377,7 +445,8 @@ public enum QuickInputParser {
             if let match = regex.firstMatch(in: input, range: nsRange),
                let matchRange = Range(match.range(at: 0), in: input),
                let numRange = Range(match.range(at: 1), in: input),
-               let mins = Double(input[numRange]), mins > 0, mins <= 1440 {
+               let mins = Double(input[numRange]), mins > 0, mins <= 1440,
+               matchRange.lowerBound == input.startIndex || matchRange.upperBound == input.endIndex {
                 var stripped = input
                 stripped.removeSubrange(matchRange)
                 return ParsedReminderInput(
@@ -389,6 +458,24 @@ public enum QuickInputParser {
         }
 
         return nil
+    }
+
+    private static func containsExplicitCalendarDate(_ input: String) -> Bool {
+        let monthNames = monthMap.keys.sorted { $0.count > $1.count }.joined(separator: "|")
+        let patterns = [
+            #"\b\d{4}-\d{1,2}-\d{1,2}\b"#,
+            #"\b\d{1,2}/\d{1,2}\b"#,
+            #"\b(?:today|tomorrow|tmrw)\b"#,
+            #"\b(?:"# + monthNames + #")\s+\d{1,2}\b"#,
+            #"\b\d{1,2}\s+(?:"# + monthNames + #")\b"#
+        ]
+        let range = NSRange(input.startIndex..<input.endIndex, in: input)
+        return patterns.contains { pattern in
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+                return false
+            }
+            return regex.firstMatch(in: input, range: range) != nil
+        }
     }
 
     private static func cleanTitle(_ raw: String) -> String {

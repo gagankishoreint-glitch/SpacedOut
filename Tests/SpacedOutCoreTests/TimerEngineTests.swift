@@ -22,6 +22,7 @@ final class MockSyncProvider: AppleSyncProviding {
     var completedCount = 0
     var deletedPairs: [(reminderID: String?, calendarEventID: String?)] = []
     var snapshotsByID: [UUID: ExternalSyncSnapshot] = [:]
+    var deletionError: String?
 
     func syncCreated(_ reminder: ReminderItem) async -> SyncIdentifiers {
         createdCount += 1
@@ -39,12 +40,25 @@ final class MockSyncProvider: AppleSyncProviding {
         completedCount += 1
     }
 
-    func syncDeleted(reminderID: String?, calendarEventID: String?) async {
+    func syncDeleted(reminderID: String?, calendarEventID: String?) async -> String? {
         deletedPairs.append((reminderID, calendarEventID))
+        return deletionError
     }
 
     func fetchExternalSnapshot(for reminder: ReminderItem) async -> ExternalSyncSnapshot? {
         snapshotsByID[reminder.id]
+    }
+}
+
+private final class LoadFailingStore: StatePersisting, @unchecked Sendable {
+    private(set) var saveCount = 0
+
+    func load() throws -> PersistedState {
+        throw NSError(domain: "LoadFailingStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "State is unreadable"])
+    }
+
+    func save(_ state: PersistedState) throws {
+        saveCount += 1
     }
 }
 
@@ -126,10 +140,20 @@ final class TimerEngineTests: XCTestCase {
         engine.onPreAlert = { preAlerts.append($0.id) }
 
         let item = engine.createReminder(title: "Join standup", durationSeconds: 120)
+        XCTAssertEqual(
+            engine.nextEvaluationDate?.timeIntervalSince1970 ?? 0,
+            item.targetDate.addingTimeInterval(-30).timeIntervalSince1970,
+            accuracy: 0.01
+        )
 
         clock.advance(by: 95)
         engine.evaluateDueReminders()
         XCTAssertEqual(preAlerts, [item.id])
+        XCTAssertEqual(
+            engine.nextEvaluationDate?.timeIntervalSince1970 ?? 0,
+            item.targetDate.timeIntervalSince1970,
+            accuracy: 0.01
+        )
 
         clock.advance(by: 5) // still inside 30s window, shouldn't fire twice
         engine.evaluateDueReminders()
@@ -138,6 +162,7 @@ final class TimerEngineTests: XCTestCase {
         clock.advance(by: 25)
         let triggered = engine.evaluateDueReminders()
         XCTAssertEqual(triggered.map(\.id), [item.id])
+        XCTAssertNil(engine.nextEvaluationDate)
     }
 
     func testSnoozeAndCompleteRecordsHistoryAndStats() {
@@ -170,8 +195,9 @@ final class TimerEngineTests: XCTestCase {
 
         let stats = engine.dailyStats()
         XCTAssertEqual(stats.completedCount, 2)
-        XCTAssertEqual(stats.onTimeCount, 1)
-        XCTAssertEqual(stats.onTimePercentage, 50)
+        XCTAssertEqual(stats.totalElapsedMinutes, 20)
+        XCTAssertEqual(stats.noSnoozeCount, 1)
+        XCTAssertEqual(stats.noSnoozePercentage, 50)
     }
 
     func testSyncProviderHooksCalledWhenEnabled() async throws {
@@ -182,6 +208,40 @@ final class TimerEngineTests: XCTestCase {
         engine.updateSettings {
             $0.appleRemindersSyncEnabled = true
             $0.appleCalendarSyncEnabled = true
+        }
+
+        func testReconciliationUploadsLocalRemindersWhenSyncIsEnabledLater() async throws {
+            let engine = TimerEngine(clock: MutableTestClock(), store: InMemoryStateStore())
+            let mockSync = MockSyncProvider()
+            engine.attachSyncProvider(mockSync)
+            engine.updateSettings {
+                $0.appleRemindersSyncEnabled = false
+                $0.appleCalendarSyncEnabled = false
+            }
+            let reminder = engine.createReminder(title: "Previously local", durationSeconds: 120)
+
+            engine.updateSettings {
+                $0.appleRemindersSyncEnabled = true
+                $0.appleCalendarSyncEnabled = true
+            }
+            await engine.reconcileAllFromSyncProvider()
+
+            XCTAssertEqual(mockSync.createdCount, 1)
+            XCTAssertEqual(engine.reminders.first(where: { $0.id == reminder.id })?.externalReminderID, "ek-rem-\(reminder.id.uuidString)")
+            XCTAssertEqual(engine.reminders.first(where: { $0.id == reminder.id })?.externalCalendarEventID, "ek-cal-\(reminder.id.uuidString)")
+        }
+
+        func testUnreadableStateIsNotOverwrittenUntilExplicitReset() {
+            let store = LoadFailingStore()
+            let engine = TimerEngine(clock: MutableTestClock(), store: store)
+            XCTAssertNotNil(engine.lastPersistenceError)
+
+            _ = engine.createReminder(title: "Unsaved", durationSeconds: 60)
+            XCTAssertEqual(store.saveCount, 0)
+
+            engine.resetAllData()
+            XCTAssertEqual(store.saveCount, 1)
+            XCTAssertNil(engine.lastPersistenceError)
         }
 
         let item = engine.createReminder(title: "Sync me", durationSeconds: 120)
@@ -219,7 +279,44 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(recoveryEvents.count, 2)
     }
 
-    func testTwoWayExternalSyncUpdateCompletionAndDeletion() async throws {
+    func testHelpStartPersistsWithoutRearmingOrCompletingAfterRestart() {
+        let clock = MutableTestClock()
+        let store = InMemoryStateStore()
+        let engine = TimerEngine(clock: clock, store: store)
+        let reminder = engine.createReminder(title: "Write proposal", durationSeconds: 60)
+        engine.updateReminder(
+            id: reminder.id,
+            firstStep: "Open the proposal draft",
+            privateReason: "It helps the team move forward"
+        )
+
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [reminder.id])
+
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+        XCTAssertFalse(engine.startHelpTimer(id: reminder.id))
+        XCTAssertTrue(engine.triggeredQueue.isEmpty)
+        XCTAssertEqual(
+            engine.activeOrPausedReminders.first?.helpStartRemainingSeconds(at: clock.now) ?? 0,
+            120,
+            accuracy: 0.01
+        )
+        XCTAssertTrue(engine.history.isEmpty)
+        XCTAssertEqual(engine.activityLog.filter { $0.kind == .startChosen }.count, 1)
+
+        clock.advance(by: 121)
+        let restartedEngine = TimerEngine(clock: clock, store: store)
+
+        XCTAssertTrue(restartedEngine.triggeredQueue.isEmpty)
+        XCTAssertEqual(restartedEngine.activeOrPausedReminders.first?.remainingSeconds(at: clock.now) ?? -1, 0)
+        XCTAssertEqual(restartedEngine.activeOrPausedReminders.first?.firstStep, "Open the proposal draft")
+        XCTAssertEqual(restartedEngine.activityLog.filter { $0.kind == .startChosen }.count, 1)
+        XCTAssertTrue(restartedEngine.evaluateDueReminders().isEmpty)
+        XCTAssertTrue(restartedEngine.history.isEmpty)
+    }
+
+    func testTwoWayExternalSyncUpdateCompletionAndMissingCopySafety() async throws {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let mockSync = MockSyncProvider()
@@ -251,7 +348,7 @@ final class TimerEngineTests: XCTestCase {
             calendarTitle: "Water plants",
             calendarTargetDate: second.targetDate
         )
-        // 3. deleted externally in Apple Calendar -> should delete surviving Apple Reminder too
+        // A missing external copy must not delete its local reminder or surviving external copy.
         mockSync.snapshotsByID[third.id] = ExternalSyncSnapshot(
             reminderExists: true,
             reminderCompleted: false,
@@ -271,10 +368,64 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(engine.history.first?.title, "Water plants")
         XCTAssertEqual(engine.history.first?.outcome, .completed)
 
-        XCTAssertFalse(engine.reminders.contains { $0.id == third.id })
-        XCTAssertTrue(mockSync.deletedPairs.contains { $0.reminderID == "ek-rem-\(third.id.uuidString)" && $0.calendarEventID == nil })
+        XCTAssertTrue(engine.reminders.contains { $0.id == third.id })
+        XCTAssertFalse(mockSync.deletedPairs.contains { $0.reminderID == "ek-rem-\(third.id.uuidString)" && $0.calendarEventID == nil })
         XCTAssertTrue(engine.activityLog.contains { $0.kind == .externalSyncUpdated })
-        XCTAssertTrue(engine.activityLog.contains { $0.kind == .externalSyncDeleted })
+        XCTAssertFalse(engine.activityLog.contains { $0.kind == .externalSyncDeleted })
+    }
+
+    func testSnoozePreservesOriginalPlannedDurationAndLongAdjustmentsNeverShorten() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+
+        let reminder = engine.createReminder(title: "Long task", durationSeconds: 600)
+        clock.advance(by: 601)
+        _ = engine.evaluateDueReminders()
+        engine.snoozeReminder(id: reminder.id, addedSeconds: 300)
+        XCTAssertEqual(engine.activeOrPausedReminders.first?.durationSeconds, 600)
+
+        let distantTarget = clock.now.addingTimeInterval(2 * 365 * 86_400)
+        engine.updateReminder(id: reminder.id, targetDate: distantTarget)
+        let before = engine.activeOrPausedReminders.first!.targetDate
+        engine.adjustRemaining(id: reminder.id, deltaSeconds: 60)
+        let after = engine.activeOrPausedReminders.first!.targetDate
+        XCTAssertGreaterThan(after, before)
+    }
+
+    func testMissingExternalCopyLeavesLocalReminderIntact() {
+        let engine = TimerEngine(clock: MutableTestClock(), store: InMemoryStateStore())
+        let reminder = engine.createReminder(title: "Keep locally", durationSeconds: 300)
+        engine.setExternalSyncIDs(
+            SyncIdentifiers(reminderID: "external-reminder", calendarEventID: "external-calendar"),
+            for: reminder.id
+        )
+
+        engine.applyExternalSnapshot(
+            ExternalSyncSnapshot(reminderExists: true, calendarEventExists: false),
+            for: reminder.id
+        )
+
+        XCTAssertTrue(engine.reminders.contains { $0.id == reminder.id })
+        XCTAssertTrue(engine.activityLog.contains { $0.details.contains("kept the local reminder") })
+    }
+
+    func testOneMinuteExternalRescheduleIsApplied() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let reminder = engine.createReminder(title: "Reschedule me", durationSeconds: 300)
+        let updatedTarget = reminder.targetDate.addingTimeInterval(60)
+
+        engine.applyExternalSnapshot(
+            ExternalSyncSnapshot(
+                reminderExists: true,
+                reminderTargetDate: updatedTarget,
+                calendarEventExists: true
+            ),
+            for: reminder.id
+        )
+
+        let updated = engine.reminders.first { $0.id == reminder.id }
+        XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, updatedTarget.timeIntervalSince1970, accuracy: 0.1)
     }
 
     func testWatchdogArmedStateReflectsActiveTimersAndSetting() {
@@ -378,6 +529,22 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(preserved.settings.widgetOpacity, 0.85, accuracy: 0.001)
     }
 
+    func testSchemaUpgradePreservesExplicitlyDisabledSafetySettings() {
+        let settings = AppSettings(
+            appleRemindersSyncEnabled: false,
+            appleCalendarSyncEnabled: false,
+            accountabilityWatchdogEnabled: false
+        )
+        let store = InMemoryStateStore(
+            initialState: PersistedState(schemaVersion: 1, settings: settings)
+        )
+        let engine = TimerEngine(clock: MutableTestClock(), store: store)
+
+        XCTAssertFalse(engine.settings.appleRemindersSyncEnabled)
+        XCTAssertFalse(engine.settings.appleCalendarSyncEnabled)
+        XCTAssertFalse(engine.settings.accountabilityWatchdogEnabled)
+    }
+
     func testRemoveAllActiveRemindersForQuitClearsLocalAndRespectsSyncFlag() async throws {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
@@ -406,5 +573,74 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(mockSync.deletedPairs.count, 1)
         XCTAssertEqual(mockSync.deletedPairs.first?.reminderID, "ek-rem-\(third.id.uuidString)")
         XCTAssertEqual(mockSync.deletedPairs.first?.calendarEventID, "ek-cal-\(third.id.uuidString)")
+    }
+
+    func testFailedAppleDeletionPersistsAndRetriesAfterRestart() async throws {
+        let clock = MutableTestClock()
+        let reminder = ReminderItem(
+            title: "Delete remotely",
+            durationSeconds: 300,
+            createdAt: clock.now,
+            targetDate: clock.now.addingTimeInterval(300),
+            externalReminderID: "reminder-id",
+            externalCalendarEventID: "event-id"
+        )
+        let store = InMemoryStateStore(initialState: PersistedState(
+            reminders: [reminder],
+            settings: AppSettings(
+                appleRemindersSyncEnabled: true,
+                appleCalendarSyncEnabled: true
+            )
+        ))
+        let firstEngine = TimerEngine(clock: clock, store: store)
+        let mockSync = MockSyncProvider()
+        mockSync.deletionError = "Temporary Apple sync failure"
+        firstEngine.attachSyncProvider(mockSync)
+
+        firstEngine.deleteReminder(id: reminder.id)
+        try await Task.sleep(nanoseconds: 30_000_000)
+
+        XCTAssertTrue(firstEngine.reminders.isEmpty)
+        XCTAssertEqual(firstEngine.pendingSyncDeletions.count, 1)
+        XCTAssertEqual(try store.load().pendingSyncDeletions.count, 1)
+
+        let restartedEngine = TimerEngine(clock: clock, store: store)
+        restartedEngine.attachSyncProvider(mockSync)
+        mockSync.deletionError = nil
+        await restartedEngine.retryPendingSyncDeletions()
+
+        XCTAssertTrue(restartedEngine.pendingSyncDeletions.isEmpty)
+        XCTAssertTrue(try store.load().pendingSyncDeletions.isEmpty)
+        XCTAssertEqual(mockSync.deletedPairs.last?.reminderID, "reminder-id")
+    }
+
+    func testExistingExternalCompletionIsReconciledBeforeStartupAlertEvaluation() async {
+        let clock = MutableTestClock()
+        let reminder = ReminderItem(
+            title: "Already completed",
+            durationSeconds: 60,
+            createdAt: clock.now.addingTimeInterval(-120),
+            targetDate: clock.now.addingTimeInterval(-60),
+            status: .triggered,
+            externalReminderID: "reminder-id"
+        )
+        let store = InMemoryStateStore(initialState: PersistedState(
+            reminders: [reminder],
+            settings: AppSettings(appleRemindersSyncEnabled: true)
+        ))
+        let engine = TimerEngine(clock: clock, store: store)
+        let mockSync = MockSyncProvider()
+        mockSync.snapshotsByID[reminder.id] = ExternalSyncSnapshot(
+            reminderExists: true,
+            reminderCompleted: true
+        )
+        engine.attachSyncProvider(mockSync)
+
+        await engine.reconcileExistingFromSyncProvider()
+
+        XCTAssertTrue(engine.triggeredQueue.isEmpty)
+        XCTAssertTrue(engine.reminders.isEmpty)
+        XCTAssertEqual(engine.history.first?.outcome, .completed)
+        XCTAssertEqual(mockSync.createdCount, 0)
     }
 }

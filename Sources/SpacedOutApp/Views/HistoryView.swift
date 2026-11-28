@@ -119,15 +119,15 @@ struct HistoryView: View {
                         scheme: scheme
                     )
                     StatTile(
-                        title: "Focus Minutes",
-                        value: "\(stats.totalFocusMinutes)m",
+                        title: "Elapsed Minutes",
+                        value: "\(stats.totalElapsedMinutes)m",
                         icon: "clock.fill",
                         accent: SpacedTheme.accent(.sky, scheme: scheme),
                         scheme: scheme
                     )
                     StatTile(
-                        title: "On-Time Rate",
-                        value: "\(stats.onTimePercentage)%",
+                        title: "No-Snooze Rate",
+                        value: stats.completedCount == 0 ? "—" : "\(stats.noSnoozePercentage)%",
                         icon: "sparkles",
                         accent: SpacedTheme.accent(.amber, scheme: scheme),
                         scheme: scheme
@@ -238,7 +238,7 @@ struct HistoryView: View {
                                             scheme: scheme,
                                             onRerun: {
                                                 coordinator.engine.rerunHistoryEntry(entry)
-                                                coordinator.showFloatingWidget(focusInput: false)
+                                                coordinator.showPrimaryReminderSurface()
                                             },
                                             onDelete: {
                                                 coordinator.engine.deleteHistoryEntry(id: entry.id)
@@ -504,6 +504,7 @@ private struct ActivityLogEntryRow: View {
         case .paused: return ("pause.circle.fill", SpacedTheme.urgencyAmber(for: scheme))
         case .resumed: return ("play.circle.fill", SpacedTheme.accent(.mint, scheme: scheme))
         case .snoozed: return ("zzz", SpacedTheme.urgencyAmber(for: scheme))
+        case .startChosen: return ("play.circle.fill", SpacedTheme.accent(.mint, scheme: scheme))
         case .triggered: return ("bell.badge.fill", SpacedTheme.overdueCoral(for: scheme))
         case .completed: return ("checkmark.circle.fill", SpacedTheme.accent(.mint, scheme: scheme))
         case .dismissed: return ("minus.circle.fill", SpacedTheme.inkMuted(for: scheme))

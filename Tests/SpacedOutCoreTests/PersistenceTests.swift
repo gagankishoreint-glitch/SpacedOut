@@ -44,6 +44,10 @@ final class PersistenceTests: XCTestCase {
             reminders: [reminder],
             history: [entry],
             activityLog: [logEntry],
+            pendingSyncDeletions: [PendingSyncDeletion(
+                reminderID: "rem-removed",
+                calendarEventID: "cal-removed"
+            )],
             settings: settings,
             lastSeenAt: now
         )
@@ -83,8 +87,12 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(decoded.reminders.count, 1)
         XCTAssertEqual(decoded.reminders.first?.title, "Legacy timer")
         XCTAssertNil(decoded.reminders.first?.externalCalendarEventID)
+        XCTAssertNil(decoded.reminders.first?.firstStep)
+        XCTAssertNil(decoded.reminders.first?.privateReason)
+        XCTAssertNil(decoded.reminders.first?.helpStartChosenAt)
         XCTAssertEqual(decoded.history, [])
         XCTAssertEqual(decoded.activityLog, [])
+        XCTAssertEqual(decoded.pendingSyncDeletions, [])
     }
 
     func testCorruptFileCreatesBackupAndThrows() throws {

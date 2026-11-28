@@ -53,7 +53,7 @@ public protocol AppleSyncProviding: AnyObject {
     func syncCreated(_ reminder: ReminderItem) async -> SyncIdentifiers
     func syncUpdated(_ reminder: ReminderItem) async
     func syncCompleted(_ reminder: ReminderItem) async
-    func syncDeleted(reminderID: String?, calendarEventID: String?) async
+    func syncDeleted(reminderID: String?, calendarEventID: String?) async -> String?
     func fetchExternalSnapshot(for reminder: ReminderItem) async -> ExternalSyncSnapshot?
 }
 
@@ -65,6 +65,7 @@ public final class TimerEngine {
     public private(set) var reminders: [ReminderItem] = []
     public private(set) var history: [HistoryEntry] = []
     public private(set) var activityLog: [ActivityLogEntry] = []
+    public private(set) var pendingSyncDeletions: [PendingSyncDeletion] = []
     public private(set) var settings: AppSettings = AppSettings()
     public private(set) var lastPersistenceError: String?
 
@@ -72,6 +73,8 @@ public final class TimerEngine {
     private let store: StatePersisting
     private weak var syncProvider: AppleSyncProviding?
     private var lastSeenAt: Date?
+    private var persistenceLoadFailed = false
+    private var isRetryingPendingSyncDeletions = false
 
     public var onPreAlert: ((ReminderItem) -> Void)?
     public var onTriggered: (([ReminderItem]) -> Void)?
@@ -122,8 +125,23 @@ public final class TimerEngine {
 
     public var earliestActiveReminder: ReminderItem? {
         reminders
-            .filter { $0.status == .active }
+            .filter { $0.status == .active && $0.helpStartChosenAt == nil }
             .min { $0.targetDate < $1.targetDate }
+    }
+
+    public var nextEvaluationDate: Date? {
+        let now = clock.now
+        let preAlertEnabled = settings.notificationStyle == .fullScreenWithPreAlert
+        return reminders
+            .filter { $0.status == .active && $0.helpStartChosenAt == nil }
+            .map { item in
+                if preAlertEnabled && !item.preAlertSent {
+                    return min(item.targetDate, item.targetDate.addingTimeInterval(-TimeInterval(settings.preAlertSeconds)))
+                }
+                return item.targetDate
+            }
+            .map { max(now, $0) }
+            .min()
     }
 
     public var currentPreAlertReminder: ReminderItem? {
@@ -131,7 +149,7 @@ public final class TimerEngine {
         let now = clock.now
         let window = TimeInterval(settings.preAlertSeconds)
         return reminders
-            .filter { $0.status == .active }
+            .filter { $0.status == .active && $0.helpStartChosenAt == nil }
             .filter {
                 let rem = $0.remainingSeconds(at: now)
                 return rem > 0 && rem <= window
@@ -200,7 +218,32 @@ public final class TimerEngine {
             let itemID = item.id
             Task { @MainActor [weak self] in
                 let ids = await syncProvider.syncCreated(item)
-                self?.setExternalSyncIDs(ids, for: itemID)
+                guard let self else {
+                    _ = await syncProvider.syncDeleted(
+                        reminderID: ids.reminderID,
+                        calendarEventID: ids.calendarEventID
+                    )
+                    return
+                }
+                guard let currentIndex = self.reminders.firstIndex(where: { $0.id == itemID }) else {
+                    self.queueSyncDeletion(
+                        reminderID: ids.reminderID,
+                        calendarEventID: ids.calendarEventID
+                    )
+                    self.persistState()
+                    self.onRemindersChanged?()
+                    await self.retryPendingSyncDeletions()
+                    return
+                }
+
+                let currentReminder = self.reminders[currentIndex]
+                self.setExternalSyncIDs(ids, for: itemID)
+                if currentReminder != item {
+                    var updatedReminder = currentReminder
+                    updatedReminder.externalReminderID = ids.reminderID
+                    updatedReminder.externalCalendarEventID = ids.calendarEventID
+                    await syncProvider.syncUpdated(updatedReminder)
+                }
             }
         }
         return item
@@ -211,7 +254,9 @@ public final class TimerEngine {
         title: String? = nil,
         durationSeconds: Int? = nil,
         targetDate: Date? = nil,
-        accent: AccentPreset? = nil
+        accent: AccentPreset? = nil,
+        firstStep: String? = nil,
+        privateReason: String? = nil
     ) {
         guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return }
         var item = reminders[idx]
@@ -227,12 +272,31 @@ public final class TimerEngine {
             }
         }
 
+        if let firstStep {
+            let cleaned = firstStep.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalized = cleaned.isEmpty ? nil : cleaned
+            if normalized != item.firstStep {
+                item.firstStep = normalized
+                changeNotes.append("first step updated")
+            }
+        }
+
+        if let privateReason {
+            let cleaned = privateReason.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalized = cleaned.isEmpty ? nil : cleaned
+            if normalized != item.privateReason {
+                item.privateReason = normalized
+                changeNotes.append("private note updated")
+            }
+        }
+
         if let targetDate {
             let clampedTarget = max(now.addingTimeInterval(10), targetDate)
             let newDuration = max(10, min(Self.maxDurationSeconds, Int(clampedTarget.timeIntervalSince(now).rounded())))
             item.durationSeconds = newDuration
             item.targetDate = clampedTarget
             item.startedAt = now
+            item.helpStartChosenAt = nil
             if item.status == .paused {
                 item.pausedRemainingSeconds = TimeInterval(newDuration)
             } else if item.status == .triggered {
@@ -251,6 +315,7 @@ public final class TimerEngine {
                 item.status = .active
                 item.startedAt = now
                 item.targetDate = now.addingTimeInterval(TimeInterval(clamped))
+                item.helpStartChosenAt = nil
                 if clamped > settings.preAlertSeconds {
                     item.preAlertSent = false
                 }
@@ -289,9 +354,13 @@ public final class TimerEngine {
         switch item.status {
         case .active:
             let currentRem = item.remainingSeconds(at: now)
-            let nextRem = max(10, min(TimeInterval(Self.maxDurationSeconds), currentRem + TimeInterval(deltaSeconds)))
+            let proposedRem = currentRem + TimeInterval(deltaSeconds)
+            let nextRem = deltaSeconds >= 0
+                ? max(10, proposedRem)
+                : max(10, min(TimeInterval(Self.maxDurationSeconds), proposedRem))
             item.targetDate = now.addingTimeInterval(nextRem)
-            if Int(nextRem.rounded()) > item.durationSeconds {
+            item.helpStartChosenAt = nil
+            if nextRem <= TimeInterval(Self.maxDurationSeconds), Int(nextRem.rounded()) > item.durationSeconds {
                 item.durationSeconds = Int(nextRem.rounded())
             }
             if nextRem > TimeInterval(settings.preAlertSeconds) {
@@ -299,10 +368,16 @@ public final class TimerEngine {
             }
         case .paused:
             let currentRem = item.pausedRemainingSeconds ?? TimeInterval(item.durationSeconds)
-            let nextRem = max(10, min(TimeInterval(Self.maxDurationSeconds), currentRem + TimeInterval(deltaSeconds)))
+            let proposedRem = currentRem + TimeInterval(deltaSeconds)
+            let nextRem = deltaSeconds >= 0
+                ? max(10, proposedRem)
+                : max(10, min(TimeInterval(Self.maxDurationSeconds), proposedRem))
             item.pausedRemainingSeconds = nextRem
-            if Int(nextRem.rounded()) > item.durationSeconds {
+            if nextRem <= TimeInterval(Self.maxDurationSeconds), Int(nextRem.rounded()) > item.durationSeconds {
                 item.durationSeconds = Int(nextRem.rounded())
+            }
+            if nextRem > TimeInterval(settings.preAlertSeconds) {
+                item.preAlertSent = false
             }
         case .triggered, .completed, .dismissed:
             return
@@ -342,6 +417,7 @@ public final class TimerEngine {
             let rem = max(1, item.pausedRemainingSeconds ?? TimeInterval(item.durationSeconds))
             item.targetDate = now.addingTimeInterval(rem)
             item.pausedRemainingSeconds = nil
+            item.helpStartChosenAt = nil
             item.status = .active
             logKind = .resumed
             detail = "Resumed; ends \(item.formattedTargetDate(relativeTo: now))"
@@ -363,6 +439,7 @@ public final class TimerEngine {
     public func deleteReminder(id: UUID) {
         guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return }
         let removed = reminders.remove(at: idx)
+        queueSyncDeletion(for: removed)
         appendLog(
             kind: .deleted,
             reminderID: removed.id,
@@ -372,43 +449,29 @@ public final class TimerEngine {
         persistState()
         onRemindersChanged?()
 
-        if isAnyAppleSyncEnabled,
-           (removed.externalReminderID != nil || removed.externalCalendarEventID != nil),
-           let syncProvider {
-            Task { @MainActor in
-                await syncProvider.syncDeleted(
-                    reminderID: removed.externalReminderID,
-                    calendarEventID: removed.externalCalendarEventID
-                )
-            }
-        }
+        schedulePendingSyncDeletionRetry()
     }
 
     public func removeAllActiveRemindersForQuit(syncExternally: Bool = true) {
         let toRemove = reminders.filter { $0.status == .active || $0.status == .paused || $0.status == .triggered }
         guard !toRemove.isEmpty else { return }
         for item in toRemove {
+            if syncExternally {
+                queueSyncDeletion(for: item)
+            }
             appendLog(
                 kind: .deleted,
                 reminderID: item.id,
                 title: item.displayTitle,
                 details: "Removed before quitting app"
             )
-            if syncExternally,
-               isAnyAppleSyncEnabled,
-               (item.externalReminderID != nil || item.externalCalendarEventID != nil),
-               let syncProvider {
-                Task { @MainActor in
-                    await syncProvider.syncDeleted(
-                        reminderID: item.externalReminderID,
-                        calendarEventID: item.externalCalendarEventID
-                    )
-                }
-            }
         }
         reminders.removeAll()
         persistState()
         onRemindersChanged?()
+        if syncExternally {
+            schedulePendingSyncDeletionRetry()
+        }
     }
 
     @discardableResult
@@ -419,7 +482,8 @@ public final class TimerEngine {
         var didMutate = false
 
         for idx in reminders.indices {
-            guard reminders[idx].status == .active else { continue }
+            guard reminders[idx].status == .active,
+                  reminders[idx].helpStartChosenAt == nil else { continue }
             let remaining = reminders[idx].targetDate.timeIntervalSince(now)
 
             if remaining <= 0 {
@@ -467,8 +531,8 @@ public final class TimerEngine {
         var item = reminders[idx]
         item.status = .active
         item.targetDate = now.addingTimeInterval(TimeInterval(clamped))
-        item.durationSeconds = clamped
         item.pausedRemainingSeconds = nil
+        item.helpStartChosenAt = nil
         item.snoozeCount += 1
         item.totalSnoozedSeconds += clamped
         item.preAlertSent = false
@@ -490,6 +554,38 @@ public final class TimerEngine {
         }
     }
 
+    @discardableResult
+    public func startHelpTimer(id: UUID) -> Bool {
+        guard let idx = reminders.firstIndex(where: { $0.id == id }),
+              reminders[idx].status == .triggered,
+              reminders[idx].isHelpStartEnabled else {
+            return false
+        }
+
+        let previousItem = reminders[idx]
+        let previousActivityLog = activityLog
+        var item = reminders[idx]
+        item.status = .active
+        item.helpStartChosenAt = clock.now
+        item.preAlertSent = true
+        reminders[idx] = item
+        appendLog(
+            kind: .startChosen,
+            reminderID: item.id,
+            title: item.displayTitle,
+            details: "Started the two-minute first step"
+        )
+        persistState()
+        guard lastPersistenceError == nil else {
+            reminders[idx] = previousItem
+            activityLog = previousActivityLog
+            onRemindersChanged?()
+            return false
+        }
+        onRemindersChanged?()
+        return true
+    }
+
     public func completeReminder(id: UUID) {
         archiveReminder(id: id, outcome: .completed)
     }
@@ -501,12 +597,14 @@ public final class TimerEngine {
     private func archiveReminder(
         id: UUID,
         outcome: HistoryOutcome,
-        skipExternalReminderCompletion: Bool = false,
         customLogKind: ActivityEventKind? = nil,
         customLogDetail: String? = nil
     ) {
         guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return }
         var item = reminders.remove(at: idx)
+        if outcome != .completed {
+            queueSyncDeletion(for: item)
+        }
         let now = clock.now
         item.status = outcome == .completed ? .completed : .dismissed
         item.completedAt = now
@@ -539,23 +637,39 @@ public final class TimerEngine {
 
         if isAnyAppleSyncEnabled, let syncProvider {
             if outcome == .completed {
-                if !skipExternalReminderCompletion {
-                    Task { @MainActor in
-                        await syncProvider.syncCompleted(item)
-                    }
-                }
-            } else if item.externalReminderID != nil || item.externalCalendarEventID != nil {
                 Task { @MainActor in
-                    await syncProvider.syncDeleted(
-                        reminderID: item.externalReminderID,
-                        calendarEventID: item.externalCalendarEventID
-                    )
+                    await syncProvider.syncCompleted(item)
                 }
+            } else {
+                schedulePendingSyncDeletionRetry()
             }
         }
     }
 
-    public func reconcileAllFromSyncProvider() async {
+    @discardableResult
+    public func reconcileAllFromSyncProvider() async -> [String] {
+        guard isAnyAppleSyncEnabled, let syncProvider else { return [] }
+        let deletionErrors = await retryPendingSyncDeletions()
+
+        let missingSyncTargets = reminders.filter { item in
+            let isPending = item.status == .active || item.status == .paused || item.status == .triggered
+            let missingEnabledCopy = (settings.appleRemindersSyncEnabled && item.externalReminderID == nil)
+                || (settings.appleCalendarSyncEnabled && item.externalCalendarEventID == nil)
+            return isPending && missingEnabledCopy
+        }
+        for item in missingSyncTargets {
+            let ids = await syncProvider.syncCreated(item)
+            setExternalSyncIDs(ids, for: item.id)
+            if let currentItem = reminders.first(where: { $0.id == item.id }), currentItem != item {
+                await syncProvider.syncUpdated(currentItem)
+            }
+        }
+
+        await reconcileExistingFromSyncProvider()
+        return deletionErrors
+    }
+
+    public func reconcileExistingFromSyncProvider() async {
         guard isAnyAppleSyncEnabled, let syncProvider else { return }
         let snapshotTargets = reminders.filter {
             ($0.status == .active || $0.status == .paused || $0.status == .triggered)
@@ -567,34 +681,56 @@ public final class TimerEngine {
         }
     }
 
+    @discardableResult
+    public func retryPendingSyncDeletions() async -> [String] {
+        guard isAnyAppleSyncEnabled,
+              let syncProvider,
+              !isRetryingPendingSyncDeletions else {
+            return []
+        }
+        isRetryingPendingSyncDeletions = true
+        defer { isRetryingPendingSyncDeletions = false }
+
+        var attempted = Set<UUID>()
+        var errors: [String] = []
+        while let deletion = pendingSyncDeletions.first(where: { !attempted.contains($0.id) }) {
+            attempted.insert(deletion.id)
+            if let error = await syncProvider.syncDeleted(
+                reminderID: deletion.reminderID,
+                calendarEventID: deletion.calendarEventID
+            ) {
+                errors.append(error)
+                continue
+            }
+            pendingSyncDeletions.removeAll { $0.id == deletion.id }
+            persistState()
+            onRemindersChanged?()
+        }
+        return errors
+    }
+
     public func applyExternalSnapshot(_ snapshot: ExternalSyncSnapshot, for reminderID: UUID) {
         guard let idx = reminders.firstIndex(where: { $0.id == reminderID }) else { return }
         var item = reminders[idx]
         let now = clock.now
 
-        let reminderDeleted = item.externalReminderID != nil && snapshot.reminderExists == false
-        let calendarDeleted = item.externalCalendarEventID != nil && snapshot.calendarEventExists == false
+        let missingReminder = item.externalReminderID != nil && snapshot.reminderExists == false
+        let missingCalendar = item.externalCalendarEventID != nil && snapshot.calendarEventExists == false
 
-        if reminderDeleted || calendarDeleted {
-            reminders.remove(at: idx)
-            let source = reminderDeleted ? "Apple Reminders" : "Apple Calendar"
-            appendLog(
-                kind: .externalSyncDeleted,
-                reminderID: item.id,
-                title: item.displayTitle,
-                details: "Deleted in \(source); removed from SpacedOut"
-            )
-            persistState()
-            onRemindersChanged?()
-
-            if let syncProvider {
-                let remainingRemID = reminderDeleted ? nil : item.externalReminderID
-                let remainingCalID = calendarDeleted ? nil : item.externalCalendarEventID
-                if remainingRemID != nil || remainingCalID != nil {
-                    Task { @MainActor in
-                        await syncProvider.syncDeleted(reminderID: remainingRemID, calendarEventID: remainingCalID)
-                    }
-                }
+        if (missingReminder || missingCalendar) && !snapshot.reminderCompleted {
+            let missingSources = [
+                missingReminder ? "Apple Reminders" : nil,
+                missingCalendar ? "Apple Calendar" : nil
+            ].compactMap { $0 }.joined(separator: " and ")
+            let details = "Could not find the linked item in \(missingSources); kept the local reminder for review"
+            if !activityLog.contains(where: { $0.reminderID == item.id && $0.details == details }) {
+                appendLog(
+                    kind: .externalSyncUpdated,
+                    reminderID: item.id,
+                    title: item.displayTitle,
+                    details: details
+                )
+                persistState()
             }
             return
         }
@@ -603,7 +739,6 @@ public final class TimerEngine {
             archiveReminder(
                 id: item.id,
                 outcome: .completed,
-                skipExternalReminderCompletion: true,
                 customLogKind: .externalSyncUpdated,
                 customLogDetail: "Marked completed in Apple Reminders"
             )
@@ -629,7 +764,7 @@ public final class TimerEngine {
 
         if item.status != .paused {
             if let rDate = snapshot.reminderTargetDate,
-               abs(rDate.timeIntervalSince(item.targetDate)) > 65 {
+               abs(rDate.timeIntervalSince(item.targetDate)) > 59 {
                 applyExternalTargetDate(rDate, onto: &item, now: now)
                 changedFields.append("time -> \(item.formattedTargetDate(relativeTo: now))")
                 changeSource = "Apple Reminders"
@@ -724,14 +859,14 @@ public final class TimerEngine {
         let todaysEntries = history.filter { calendar.isDate($0.finishedAt, inSameDayAs: ref) }
         let completed = todaysEntries.filter { $0.outcome == .completed }
         let dismissed = todaysEntries.filter { $0.outcome == .dismissed }
-        let totalMinutes = completed.reduce(0) { $0 + max(1, $1.plannedDurationSeconds / 60) }
-        let onTime = completed.filter { $0.snoozeCount == 0 }.count
+        let totalMinutes = completed.reduce(0) { $0 + max(1, $1.actualElapsedSeconds / 60) }
+        let noSnooze = completed.filter { $0.snoozeCount == 0 }.count
 
         return DailyFocusStats(
             completedCount: completed.count,
             dismissedCount: dismissed.count,
-            totalFocusMinutes: totalMinutes,
-            onTimeCount: onTime
+            totalElapsedMinutes: totalMinutes,
+            noSnoozeCount: noSnooze
         )
     }
 
@@ -743,7 +878,10 @@ public final class TimerEngine {
         if settings.quickPresetsMinutes.isEmpty {
             settings.quickPresetsMinutes = [5, 10, 15, 25]
         } else {
-            settings.quickPresetsMinutes = settings.quickPresetsMinutes.map { max(1, min(999, $0)) }
+            var seen = Set<Int>()
+            settings.quickPresetsMinutes = settings.quickPresetsMinutes
+                .map { max(1, min(999, $0)) }
+                .filter { seen.insert($0).inserted }
         }
         persistState()
         onSettingsChanged?(settings)
@@ -762,9 +900,11 @@ public final class TimerEngine {
     }
 
     public func resetAllData() {
+        persistenceLoadFailed = false
         reminders.removeAll()
         history.removeAll()
         activityLog.removeAll()
+        pendingSyncDeletions.removeAll()
         settings = AppSettings()
         persistState()
         onSettingsChanged?(settings)
@@ -785,6 +925,37 @@ public final class TimerEngine {
         }
     }
 
+    private func queueSyncDeletion(for item: ReminderItem) {
+        queueSyncDeletion(
+            reminderID: item.externalReminderID,
+            calendarEventID: item.externalCalendarEventID
+        )
+    }
+
+    private func queueSyncDeletion(reminderID: String?, calendarEventID: String?) {
+        guard isAnyAppleSyncEnabled,
+              reminderID != nil || calendarEventID != nil else {
+            return
+        }
+        let deletion = PendingSyncDeletion(
+            reminderID: reminderID,
+            calendarEventID: calendarEventID
+        )
+        guard !pendingSyncDeletions.contains(where: {
+            $0.reminderID == deletion.reminderID && $0.calendarEventID == deletion.calendarEventID
+        }) else {
+            return
+        }
+        pendingSyncDeletions.append(deletion)
+    }
+
+    private func schedulePendingSyncDeletionRetry() {
+        guard isAnyAppleSyncEnabled, !pendingSyncDeletions.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            await self?.retryPendingSyncDeletions()
+        }
+    }
+
     private func loadInitialState() {
         do {
             let loaded = try store.load()
@@ -794,15 +965,13 @@ public final class TimerEngine {
             }
             self.history = loaded.history.sorted { $0.finishedAt > $1.finishedAt }
             self.activityLog = loaded.activityLog.sorted { $0.timestamp > $1.timestamp }
+            self.pendingSyncDeletions = loaded.pendingSyncDeletions
             var loadedSettings = loaded.settings
             self.lastSeenAt = loaded.lastSeenAt
 
             // upgrade v1 state so default Apple sync, watchdog, and glass opacity update cleanly
-            var needsPersist = false
+            var needsPersist = loaded.schemaVersion < PersistedState.currentSchemaVersion
             if loaded.schemaVersion < 2 {
-                loadedSettings.appleRemindersSyncEnabled = true
-                loadedSettings.appleCalendarSyncEnabled = true
-                loadedSettings.accountabilityWatchdogEnabled = true
                 if abs(loadedSettings.widgetOpacity - 0.94) < 0.001 {
                     loadedSettings.widgetOpacity = 0.78
                 }
@@ -811,7 +980,9 @@ public final class TimerEngine {
             self.settings = loadedSettings
 
             for idx in recovered.indices {
-                if recovered[idx].status == .active && recovered[idx].targetDate <= now {
+                if recovered[idx].status == .active,
+                   recovered[idx].helpStartChosenAt == nil,
+                   recovered[idx].targetDate <= now {
                     recovered[idx].status = .triggered
                     appendLog(
                         kind: .recoveredAfterRestart,
@@ -846,6 +1017,7 @@ public final class TimerEngine {
                 persistState()
             }
         } catch {
+            persistenceLoadFailed = true
             self.reminders = []
             self.history = []
             self.activityLog = []
@@ -855,6 +1027,7 @@ public final class TimerEngine {
     }
 
     private func persistState() {
+        guard !persistenceLoadFailed else { return }
         let now = clock.now
         lastSeenAt = now
         let snapshot = PersistedState(
@@ -862,6 +1035,7 @@ public final class TimerEngine {
             reminders: reminders,
             history: history,
             activityLog: activityLog,
+            pendingSyncDeletions: pendingSyncDeletions,
             settings: settings,
             lastSeenAt: now
         )
