@@ -1,8 +1,10 @@
 import AppKit
+import Darwin
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: AppCoordinator?
+    private var instanceLockDescriptor: Int32?
 
     static func runApp() {
         let app = NSApplication.shared
@@ -28,6 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
                 return
             }
+        }
+
+        guard acquireInstanceLock() else {
+            NSApp.terminate(nil)
+            return
         }
 
         installMainMenu()
@@ -60,6 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         coordinator?.shutdown()
+        if let instanceLockDescriptor {
+            Darwin.close(instanceLockDescriptor)
+            self.instanceLockDescriptor = nil
+        }
     }
 
     @objc private func openSettingsFromMenu(_ sender: Any?) {
@@ -121,5 +132,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.mainMenu = mainMenu
         NSApp.windowsMenu = windowMenu
+    }
+
+    private func acquireInstanceLock() -> Bool {
+        let fileManager = FileManager.default
+        let applicationSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fileManager.temporaryDirectory
+        let supportDirectory = applicationSupport.appendingPathComponent("SpacedOut", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
+        } catch {
+            showInstanceLockError(error.localizedDescription)
+            return false
+        }
+
+        let lockURL = supportDirectory.appendingPathComponent(".instance.lock")
+        let descriptor = Darwin.open(lockURL.path, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR))
+        guard descriptor >= 0 else {
+            showInstanceLockError("Could not open the SpacedOut instance lock.")
+            return false
+        }
+        guard Darwin.lockf(descriptor, F_TLOCK, 0) == 0 else {
+            Darwin.close(descriptor)
+            showInstanceLockError("Another SpacedOut instance is already running. Quit it before opening this copy.")
+            return false
+        }
+
+        instanceLockDescriptor = descriptor
+        return true
+    }
+
+    private func showInstanceLockError(_ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "SpacedOut Could Not Start"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 }

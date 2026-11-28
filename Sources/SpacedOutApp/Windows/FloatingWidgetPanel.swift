@@ -157,9 +157,15 @@ final class FloatingWidgetController: NSObject, NSWindowDelegate {
         guard !screens.isEmpty else { return }
 
         let currentFrame = panel.frame
-        let matchingScreen = screens.first { $0.visibleFrame.intersects(currentFrame) }
-            ?? NSScreen.main
-            ?? screens[0]
+        let mostOverlappingScreen = screens.max {
+            overlapArea($0.visibleFrame, currentFrame) < overlapArea($1.visibleFrame, currentFrame)
+        }
+        let matchingScreen: NSScreen
+        if let mostOverlappingScreen, overlapArea(mostOverlappingScreen.visibleFrame, currentFrame) > 0 {
+            matchingScreen = mostOverlappingScreen
+        } else {
+            matchingScreen = NSScreen.main ?? screens[0]
+        }
 
         let visible = matchingScreen.visibleFrame
         let margin: CGFloat = 12
@@ -173,6 +179,12 @@ final class FloatingWidgetController: NSObject, NSWindowDelegate {
         if abs(clampedX - currentFrame.origin.x) > 0.5 || abs(clampedY - currentFrame.origin.y) > 0.5 {
             setFrameOriginProgrammatically(NSPoint(x: clampedX, y: clampedY))
         }
+    }
+
+    private func overlapArea(_ lhs: NSRect, _ rhs: NSRect) -> CGFloat {
+        let intersection = lhs.intersection(rhs)
+        guard !intersection.isNull else { return 0 }
+        return max(0, intersection.width) * max(0, intersection.height)
     }
 
     private func setFrameOriginProgrammatically(_ origin: NSPoint) {

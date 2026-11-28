@@ -113,7 +113,7 @@ final class FullScreenAlertController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, !self.windows.isEmpty else { return }
+                guard let self, self.coordinator.currentAlertItem != nil else { return }
                 for window in self.windows {
                     window.orderOut(nil)
                     window.close()
@@ -131,27 +131,19 @@ final class FullScreenAlertController {
                 return event
             }
 
+            guard !event.isARepeat else { return nil }
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard modifiers.isEmpty else { return nil }
+
             switch event.keyCode {
             case 36, 76, 49: // return / enter / space
-                self.coordinator.resolveAlert(id: current.id, action: .complete)
-                return nil
-            case 53: // esc
-                self.coordinator.resolveAlert(id: current.id, action: .dismiss)
-                return nil
-            case 18:
-                self.coordinator.resolveAlert(id: current.id, action: .snooze(seconds: 60))
-                return nil
-            case 19:
-                self.coordinator.resolveAlert(id: current.id, action: .snooze(seconds: 300))
-                return nil
-            case 20:
-                self.coordinator.resolveAlert(id: current.id, action: .snooze(seconds: 600))
-                return nil
-            case 21:
-                self.coordinator.resolveAlert(id: current.id, action: .snooze(seconds: 900))
+                self.coordinator.resolveAlert(
+                    id: current.id,
+                    action: self.coordinator.primaryAlertAction(for: current)
+                )
                 return nil
             default:
-                return event
+                return nil
             }
         }
     }

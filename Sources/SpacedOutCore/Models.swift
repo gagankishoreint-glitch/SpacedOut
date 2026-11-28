@@ -44,6 +44,9 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
     public var externalCalendarEventID: String?
     public var accent: AccentPreset
     public var preAlertSent: Bool
+    public var firstStep: String?
+    public var privateReason: String?
+    public var helpStartChosenAt: Date?
 
     public init(
         id: UUID = UUID(),
@@ -60,7 +63,10 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         externalReminderID: String? = nil,
         externalCalendarEventID: String? = nil,
         accent: AccentPreset = .mint,
-        preAlertSent: Bool = false
+        preAlertSent: Bool = false,
+        firstStep: String? = nil,
+        privateReason: String? = nil,
+        helpStartChosenAt: Date? = nil
     ) {
         self.id = id
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,6 +83,9 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         self.externalCalendarEventID = externalCalendarEventID
         self.accent = accent
         self.preAlertSent = preAlertSent
+        self.firstStep = Self.cleanedOptional(firstStep)
+        self.privateReason = Self.cleanedOptional(privateReason)
+        self.helpStartChosenAt = helpStartChosenAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -97,7 +106,10 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
             externalReminderID: try c.decodeIfPresent(String.self, forKey: .externalReminderID),
             externalCalendarEventID: try c.decodeIfPresent(String.self, forKey: .externalCalendarEventID),
             accent: try c.decodeIfPresent(AccentPreset.self, forKey: .accent) ?? .mint,
-            preAlertSent: try c.decodeIfPresent(Bool.self, forKey: .preAlertSent) ?? false
+            preAlertSent: try c.decodeIfPresent(Bool.self, forKey: .preAlertSent) ?? false,
+            firstStep: try c.decodeIfPresent(String.self, forKey: .firstStep),
+            privateReason: try c.decodeIfPresent(String.self, forKey: .privateReason),
+            helpStartChosenAt: try c.decodeIfPresent(Date.self, forKey: .helpStartChosenAt)
         )
     }
 
@@ -106,8 +118,23 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         return trimmed.isEmpty ? "Quick Reminder" : trimmed
     }
 
+    private static func cleanedOptional(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     public var isSyncedExternally: Bool {
         externalReminderID != nil || externalCalendarEventID != nil
+    }
+
+    public var isHelpStartEnabled: Bool {
+        firstStep != nil
+    }
+
+    public func helpStartRemainingSeconds(at now: Date) -> TimeInterval? {
+        guard let helpStartChosenAt else { return nil }
+        return max(0, helpStartChosenAt.addingTimeInterval(120).timeIntervalSince(now))
     }
 
     public func formattedTargetDate(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -137,6 +164,9 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         case .paused:
             return max(0, pausedRemainingSeconds ?? 0)
         case .active:
+            if let helpStartRemaining = helpStartRemainingSeconds(at: now) {
+                return helpStartRemaining
+            }
             return max(0, targetDate.timeIntervalSince(now))
         case .triggered:
             return targetDate.timeIntervalSince(now)
@@ -152,6 +182,9 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
             let rem = max(0, pausedRemainingSeconds ?? total)
             return min(1.0, max(0.0, 1.0 - rem / total))
         case .active:
+            if let helpStartRemaining = helpStartRemainingSeconds(at: now) {
+                return min(1.0, max(0.0, 1.0 - helpStartRemaining / 120))
+            }
             let rem = max(0, targetDate.timeIntervalSince(now))
             return min(1.0, max(0.0, 1.0 - rem / total))
         case .triggered, .completed, .dismissed:
@@ -232,19 +265,19 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
 public struct DailyFocusStats: Equatable, Sendable {
     public let completedCount: Int
     public let dismissedCount: Int
-    public let totalFocusMinutes: Int
-    public let onTimeCount: Int
+    public let totalElapsedMinutes: Int
+    public let noSnoozeCount: Int
 
-    public init(completedCount: Int, dismissedCount: Int, totalFocusMinutes: Int, onTimeCount: Int) {
+    public init(completedCount: Int, dismissedCount: Int, totalElapsedMinutes: Int, noSnoozeCount: Int) {
         self.completedCount = completedCount
         self.dismissedCount = dismissedCount
-        self.totalFocusMinutes = totalFocusMinutes
-        self.onTimeCount = onTimeCount
+        self.totalElapsedMinutes = totalElapsedMinutes
+        self.noSnoozeCount = noSnoozeCount
     }
 
-    public var onTimePercentage: Int {
-        guard completedCount > 0 else { return 100 }
-        return Int((Double(onTimeCount) / Double(completedCount) * 100.0).rounded())
+    public var noSnoozePercentage: Int {
+        guard completedCount > 0 else { return 0 }
+        return Int((Double(noSnoozeCount) / Double(completedCount) * 100.0).rounded())
     }
 }
 
@@ -324,8 +357,8 @@ public enum NotificationStyle: String, Codable, Sendable, CaseIterable, Identifi
 
     public var title: String {
         switch self {
-        case .fullScreen: return "Full-Screen Takeover"
-        case .fullScreenWithPreAlert: return "Full-Screen + 30s Pre-Alert"
+        case .fullScreen: return "Full-Screen Until Complete"
+        case .fullScreenWithPreAlert: return "Full-Screen + Pre-Alert"
         case .bannerOnly: return "Standard Notification Banner"
         }
     }
@@ -333,9 +366,9 @@ public enum NotificationStyle: String, Codable, Sendable, CaseIterable, Identifi
     public var description: String {
         switch self {
         case .fullScreen:
-            return "Covers all displays when time expires so hyperfocus never wins."
+            return "Covers all displays until you mark the reminder complete."
         case .fullScreenWithPreAlert:
-            return "Shows a subtle 30-second countdown nudge before taking over the screen."
+            return "Shows a countdown nudge before the full-screen alert."
         case .bannerOnly:
             return "Uses native macOS notifications without a full-screen overlay."
         }
@@ -421,6 +454,7 @@ public enum ActivityEventKind: String, Codable, Sendable, CaseIterable {
     case paused
     case resumed
     case snoozed
+    case startChosen
     case triggered
     case completed
     case dismissed
@@ -438,6 +472,7 @@ public enum ActivityEventKind: String, Codable, Sendable, CaseIterable {
         case .paused: return "Paused"
         case .resumed: return "Resumed"
         case .snoozed: return "Snoozed"
+        case .startChosen: return "Start chosen"
         case .triggered: return "Due"
         case .completed: return "Completed"
         case .dismissed: return "Dismissed"
@@ -451,7 +486,7 @@ public enum ActivityEventKind: String, Codable, Sendable, CaseIterable {
 
     public var category: ActivityLogCategory {
         switch self {
-        case .created, .paused, .resumed, .triggered, .completed, .dismissed, .deleted:
+        case .created, .paused, .resumed, .triggered, .startChosen, .completed, .dismissed, .deleted:
             return .timers
         case .edited, .adjusted, .snoozed:
             return .edits
@@ -602,12 +637,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
 }
 
 public struct PersistedState: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     public var schemaVersion: Int
     public var reminders: [ReminderItem]
     public var history: [HistoryEntry]
     public var activityLog: [ActivityLogEntry]
+    public var pendingSyncDeletions: [PendingSyncDeletion]
     public var settings: AppSettings
     public var lastSeenAt: Date?
 
@@ -616,6 +652,7 @@ public struct PersistedState: Codable, Equatable, Sendable {
         reminders: [ReminderItem] = [],
         history: [HistoryEntry] = [],
         activityLog: [ActivityLogEntry] = [],
+        pendingSyncDeletions: [PendingSyncDeletion] = [],
         settings: AppSettings = AppSettings(),
         lastSeenAt: Date? = nil
     ) {
@@ -623,6 +660,7 @@ public struct PersistedState: Codable, Equatable, Sendable {
         self.reminders = reminders
         self.history = history
         self.activityLog = activityLog
+        self.pendingSyncDeletions = pendingSyncDeletions
         self.settings = settings
         self.lastSeenAt = lastSeenAt
     }
@@ -633,7 +671,24 @@ public struct PersistedState: Codable, Equatable, Sendable {
         self.reminders = try c.decodeIfPresent([ReminderItem].self, forKey: .reminders) ?? []
         self.history = try c.decodeIfPresent([HistoryEntry].self, forKey: .history) ?? []
         self.activityLog = try c.decodeIfPresent([ActivityLogEntry].self, forKey: .activityLog) ?? []
+        self.pendingSyncDeletions = try c.decodeIfPresent([PendingSyncDeletion].self, forKey: .pendingSyncDeletions) ?? []
         self.settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? AppSettings()
         self.lastSeenAt = try c.decodeIfPresent(Date.self, forKey: .lastSeenAt)
+    }
+}
+
+public struct PendingSyncDeletion: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let reminderID: String?
+    public let calendarEventID: String?
+
+    public init(
+        id: UUID = UUID(),
+        reminderID: String?,
+        calendarEventID: String?
+    ) {
+        self.id = id
+        self.reminderID = reminderID
+        self.calendarEventID = calendarEventID
     }
 }

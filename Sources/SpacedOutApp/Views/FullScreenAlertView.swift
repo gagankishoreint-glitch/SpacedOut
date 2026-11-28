@@ -65,7 +65,11 @@ struct FullScreenAlertView: View {
                     }
 
                     HStack(spacing: 8) {
-                        Text(coordinator.testPreviewReminder != nil ? "ALERT PREVIEW" : "TIME'S UP")
+                        Text(
+                            coordinator.testPreviewReminder != nil
+                                ? "ALERT PREVIEW"
+                                : (item.isHelpStartEnabled ? "HELP ME START" : "TIME'S UP")
+                        )
                             .font(.system(size: 12, weight: .bold))
                             .tracking(1.8)
                             .foregroundStyle(accent)
@@ -81,76 +85,100 @@ struct FullScreenAlertView: View {
                         }
                     }
 
-                    Text(item.displayTitle)
+                    Text(item.isHelpStartEnabled ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
                         .font(.system(size: 42, weight: .semibold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(inkPrimary)
                         .frame(maxWidth: 680)
 
-                    TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                        let elapsedOverdue = item.formattedRemaining(at: context.date)
-                        HStack(spacing: 10) {
-                            Text("Planned \(ReminderItem.formatDuration(item.durationSeconds))")
-                            Text("·")
-                            Text(elapsedOverdue == "00:00" ? "Due now" : "\(elapsedOverdue) overdue")
-                                .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                    if item.isHelpStartEnabled {
+                        VStack(spacing: 5) {
+                            Text("For \(item.displayTitle)")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(inkSecondary)
+                            Text("Start small. You can adjust the plan at any time.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(inkMuted)
                         }
-                        .font(.system(size: 15, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(inkSecondary)
+                    } else {
+                        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                            let elapsedOverdue = item.formattedRemaining(at: context.date)
+                            HStack(spacing: 10) {
+                                Text("Planned \(ReminderItem.formatDuration(item.durationSeconds))")
+                                Text("·")
+                                Text(elapsedOverdue == "00:00" ? "Due now" : "\(elapsedOverdue) overdue")
+                                    .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                            }
+                            .font(.system(size: 15, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(inkSecondary)
+                        }
+                    }
+
+                    if let persistenceError = coordinator.engine.lastPersistenceError {
+                        Text("Could not save this action: \(persistenceError)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 680)
                     }
 
                     VStack(spacing: 14) {
-                        Button {
-                            coordinator.resolveAlert(id: item.id, action: .complete)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "checkmark.circle.fill")
-                                Text("Complete")
+                        if item.isHelpStartEnabled {
+                            Button {
+                                coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "play.fill")
+                                    Text("Start 2 min")
+                                }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .padding(.horizontal, 34)
+                                .padding(.vertical, 13)
+                                .background(Capsule().fill(accent))
+                                .shadow(color: accent.opacity(0.28), radius: 12, y: 4)
                             }
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 34)
-                            .padding(.vertical, 13)
-                            .background(Capsule().fill(accent))
-                            .shadow(color: accent.opacity(0.28), radius: 12, y: 4)
-                        }
-                        .buttonStyle(.plain)
-                        .contentShape(Capsule())
+                            .buttonStyle(.plain)
+                            .contentShape(Capsule())
 
-                        HStack(spacing: 10) {
-                            SnoozePillButton(title: "+1m", shortcutHint: "1", scheme: scheme) {
-                                coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 60))
-                            }
-                            SnoozePillButton(title: "+5m", shortcutHint: "2", scheme: scheme) {
-                                coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
-                            }
-                            SnoozePillButton(title: "+10m", shortcutHint: "3", scheme: scheme) {
-                                coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 600))
-                            }
-                            SnoozePillButton(title: "+15m", shortcutHint: "4", scheme: scheme) {
-                                coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 900))
-                            }
-                        }
+                            HStack(spacing: 14) {
+                                Button("Later") {
+                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
+                                }
+                                .buttonStyle(.bordered)
 
-                        Button {
-                            coordinator.resolveAlert(id: item.id, action: .dismiss)
-                        } label: {
-                            Text("Dismiss without completing")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(inkMuted)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
+                                Button("Already done") {
+                                    coordinator.resolveAlert(id: item.id, action: .complete)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .tint(inkSecondary)
+                        } else {
+                            Button {
+                                coordinator.resolveAlert(id: item.id, action: .complete)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                    Text("Complete")
+                                }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .padding(.horizontal, 34)
+                                .padding(.vertical, 13)
+                                .background(Capsule().fill(accent))
+                                .shadow(color: accent.opacity(0.28), radius: 12, y: 4)
+                            }
+                            .buttonStyle(.plain)
+                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .contentShape(Capsule())
                     }
                     .padding(.top, 6)
 
                     Spacer()
 
                     if isPrimaryDisplay {
-                        Text("Space / Return to Complete  ·  Keys 1–4 to Snooze  ·  Esc to Dismiss")
+                        Text(item.isHelpStartEnabled ? "Space / Return to Start 2 min" : "Space / Return to Complete")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(inkMuted)
                             .padding(.bottom, 26)
@@ -160,52 +188,5 @@ struct FullScreenAlertView: View {
             }
         }
         .preferredColorScheme(SpacedTheme.colorScheme(for: coordinator.engine.settings.themeMode))
-    }
-}
-
-private struct SnoozePillButton: View {
-    let title: String
-    let shortcutHint: String
-    let scheme: ColorScheme
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text("Snooze \(title)")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(SpacedTheme.inkPrimary(for: scheme))
-
-                Text(shortcutHint)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(SpacedTheme.subtleSeparator(for: scheme))
-                    )
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(
-                Capsule()
-                    .fill(
-                        isHovered
-                            ? (scheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.84))
-                            : SpacedTheme.cardSurface(for: scheme)
-                    )
-            )
-            .overlay(
-                Capsule()
-                    .stroke(SpacedTheme.hairlineBorder(for: scheme), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
-        .onHover { isHovered = $0 }
     }
 }

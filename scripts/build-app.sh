@@ -34,20 +34,13 @@ echo "==> Assembling $APP_BUNDLE..."
 mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources"
 
 if grep -q '\$(' "$ROOT_DIR/AppResources/Info.plist" || ! grep -q 'LSUIElement' "$ROOT_DIR/AppResources/Info.plist"; then
-  if git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    echo "Note: Restoring AppResources/Info.plist from git HEAD (was overwritten with placeholders/missing keys)..." >&2
-    git -C "$ROOT_DIR" checkout HEAD -- AppResources/Info.plist
-  else
-    echo "Error: AppResources/Info.plist contains unexpanded placeholders or is incomplete." >&2
-    exit 1
-  fi
+  echo "Error: AppResources/Info.plist contains unexpanded placeholders or is incomplete; fix the file before building." >&2
+  exit 1
 fi
 
 if ! grep -q 'personal-information.calendars' "$ROOT_DIR/AppResources/SpacedOut.entitlements"; then
-  if git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    echo "Note: Restoring AppResources/SpacedOut.entitlements from git HEAD..." >&2
-    git -C "$ROOT_DIR" checkout HEAD -- AppResources/SpacedOut.entitlements
-  fi
+  echo "Error: AppResources/SpacedOut.entitlements is missing Calendar access; fix the file before building." >&2
+  exit 1
 fi
 
 cp -f "$BIN_PATH" "$STAGE_APP/Contents/MacOS/SpacedOut"

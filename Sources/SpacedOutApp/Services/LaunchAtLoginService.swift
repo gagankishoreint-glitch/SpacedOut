@@ -3,6 +3,8 @@ import ServiceManagement
 
 @MainActor
 enum LaunchAtLoginService {
+    private(set) static var lastError: String?
+
     static var isAvailableInCurrentBundle: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
     }
@@ -14,7 +16,10 @@ enum LaunchAtLoginService {
 
     @discardableResult
     static func setEnabled(_ enabled: Bool) -> Bool {
-        guard isAvailableInCurrentBundle else { return false }
+        guard isAvailableInCurrentBundle else {
+            lastError = "Launch at Login requires the built SpacedOut.app bundle."
+            return false
+        }
         do {
             if enabled {
                 if SMAppService.mainApp.status != .enabled {
@@ -25,8 +30,10 @@ enum LaunchAtLoginService {
                     try SMAppService.mainApp.unregister()
                 }
             }
+            lastError = nil
             return true
         } catch {
+            lastError = error.localizedDescription
             return false
         }
     }
