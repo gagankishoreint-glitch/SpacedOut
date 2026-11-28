@@ -9,7 +9,7 @@ struct TactileDialView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHoveringCenter = false
 
-    private let maxDialMinutes = 99
+    private let maxDialMinutes = 240
     private let dialDiameter: CGFloat = 152
 
     private var accent: Color { SpacedTheme.accent(.mint, scheme: colorScheme) }

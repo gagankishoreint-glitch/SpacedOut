@@ -57,6 +57,55 @@ final class QuickInputParserTests: XCTestCase {
         XCTAssertEqual(bareIn.target, .duration(seconds: 720))
     }
 
+    func testParsesLongRelativeAndCompactDurationsWithoutShortMatches() {
+        let now = makeDate(hour: 10, minute: 0)
+
+        let twoDays = QuickInputParser.parse("check in 2 days", now: now, calendar: fixedCalendar)
+        XCTAssertEqual(twoDays.title, "check")
+        XCTAssertEqual(twoDays.target, .duration(seconds: 2 * 86_400))
+
+        let compact = QuickInputParser.parse("tea 1m30s", now: now, calendar: fixedCalendar)
+        XCTAssertEqual(compact.title, "tea")
+        XCTAssertEqual(compact.target, .duration(seconds: 90))
+
+        let phrase = QuickInputParser.parse("stretch in 2 hours after lunch", now: now, calendar: fixedCalendar)
+        XCTAssertEqual(phrase.title, "stretch after lunch")
+        XCTAssertEqual(phrase.target, .duration(seconds: 2 * 3600))
+    }
+
+    func testInvalidCalendarDateDoesNotFallThroughToClockTime() {
+        let now = makeDate(hour: 10, minute: 0)
+        let parsed = QuickInputParser.parse(
+            "25/11 09:00 pay rent",
+            now: now,
+            fallbackDurationSeconds: 600,
+            calendar: fixedCalendar
+        )
+
+        XCTAssertEqual(parsed.title, "25/11 09:00 pay rent")
+        XCTAssertEqual(parsed.target, .duration(seconds: 600))
+        XCTAssertFalse(parsed.matchedExplicitTime)
+    }
+
+    func testNearDeadlineClockTimeUsesShortDelayAndHugeDurationFallsBackSafely() {
+        let now = makeDate(hour: 10, minute: 0)
+        let near = QuickInputParser.parse("at 10:00", now: now, calendar: fixedCalendar)
+        XCTAssertEqual(
+            near.target,
+            .clockTime(targetDate: now.addingTimeInterval(15), secondsFromNow: 15)
+        )
+
+        let huge = "999999999999999999999999999999999999h"
+        let parsedHuge = QuickInputParser.parse(
+            huge,
+            now: now,
+            fallbackDurationSeconds: 600,
+            calendar: fixedCalendar
+        )
+        XCTAssertEqual(parsedHuge.title, huge)
+        XCTAssertEqual(parsedHuge.target, .duration(seconds: 600))
+    }
+
     func testParsesBareNumberBeyond99Minutes() {
         let now = makeDate(hour: 10, minute: 0)
         let parsed = QuickInputParser.parse("150", now: now, calendar: fixedCalendar)

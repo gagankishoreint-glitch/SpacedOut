@@ -173,46 +173,54 @@ final class AppleRemindersService: AppleSyncProviding {
     }
 
     func syncCreated(_ reminder: ReminderItem) async -> SyncIdentifiers {
-        var ids = SyncIdentifiers()
+        lastSyncError = nil
+        var ids = SyncIdentifiers(
+            reminderID: reminder.externalReminderID,
+            calendarEventID: reminder.externalCalendarEventID
+        )
 
-        if remindersSyncEnabled, await ensureRemindersAuthorized() {
+        if remindersSyncEnabled, ids.reminderID == nil, await ensureRemindersAuthorized() {
             if let calendar = resolveTargetReminderList() {
                 let ekReminder = EKReminder(eventStore: eventStore)
                 ekReminder.title = reminder.displayTitle
                 ekReminder.notes = "Created with SpacedOut [\(reminder.id.uuidString)]"
                 ekReminder.calendar = calendar
-                ekReminder.dueDateComponents = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute, .second],
-                    from: reminder.targetDate
-                )
-                ekReminder.addAlarm(EKAlarm(absoluteDate: reminder.targetDate))
+                if reminder.status != .paused {
+                    ekReminder.dueDateComponents = Calendar.current.dateComponents(
+                        [.year, .month, .day, .hour, .minute, .second],
+                        from: reminder.targetDate
+                    )
+                    if reminder.status != .triggered {
+                        ekReminder.addAlarm(EKAlarm(absoluteDate: reminder.targetDate))
+                    }
+                }
 
                 markLocalWrite()
                 do {
                     try eventStore.save(ekReminder, commit: true)
                     ids.reminderID = ekReminder.calendarItemIdentifier
-                    lastSyncError = nil
                 } catch {
                     lastSyncError = error.localizedDescription
                 }
             }
         }
 
-        if calendarSyncEnabled, await ensureCalendarAuthorized() {
+        if calendarSyncEnabled, ids.calendarEventID == nil, await ensureCalendarAuthorized() {
             if let cal = resolveTargetEventCalendar() {
                 let ekEvent = EKEvent(eventStore: eventStore)
-                ekEvent.title = reminder.displayTitle
+                ekEvent.title = reminder.status == .paused ? "[Paused] \(reminder.displayTitle)" : reminder.displayTitle
                 ekEvent.notes = "Created with SpacedOut [\(reminder.id.uuidString)]"
                 ekEvent.calendar = cal
                 ekEvent.startDate = reminder.targetDate
                 ekEvent.endDate = reminder.targetDate.addingTimeInterval(15 * 60)
-                ekEvent.addAlarm(EKAlarm(relativeOffset: 0))
+                if reminder.status != .paused && reminder.status != .triggered {
+                    ekEvent.addAlarm(EKAlarm(relativeOffset: 0))
+                }
 
                 markLocalWrite()
                 do {
                     try eventStore.save(ekEvent, span: .thisEvent, commit: true)
                     ids.calendarEventID = ekEvent.calendarItemIdentifier
-                    lastSyncError = nil
                 } catch {
                     lastSyncError = error.localizedDescription
                 }
@@ -223,24 +231,33 @@ final class AppleRemindersService: AppleSyncProviding {
     }
 
     func syncUpdated(_ reminder: ReminderItem) async {
+        lastSyncError = nil
         if remindersSyncEnabled, let remID = reminder.externalReminderID,
            await ensureRemindersAuthorized(),
            let ekReminder = eventStore.calendarItem(withIdentifier: remID) as? EKReminder {
             ekReminder.title = reminder.displayTitle
-            ekReminder.alarms?.forEach { ekReminder.removeAlarm($0) }
+            let existingTarget = ekReminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) }
+            let scheduleChanged: Bool
             if reminder.status == .paused {
-                ekReminder.dueDateComponents = nil
+                scheduleChanged = ekReminder.dueDateComponents != nil
             } else {
-                ekReminder.dueDateComponents = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute, .second],
-                    from: reminder.targetDate
-                )
-                ekReminder.addAlarm(EKAlarm(absoluteDate: reminder.targetDate))
+                scheduleChanged = existingTarget.map { abs($0.timeIntervalSince(reminder.targetDate)) > 2 } ?? true
+            }
+            if scheduleChanged {
+                ekReminder.alarms?.forEach { ekReminder.removeAlarm($0) }
+                if reminder.status == .paused {
+                    ekReminder.dueDateComponents = nil
+                } else {
+                    ekReminder.dueDateComponents = Calendar.current.dateComponents(
+                        [.year, .month, .day, .hour, .minute, .second],
+                        from: reminder.targetDate
+                    )
+                    ekReminder.addAlarm(EKAlarm(absoluteDate: reminder.targetDate))
+                }
             }
             markLocalWrite()
             do {
                 try eventStore.save(ekReminder, commit: true)
-                lastSyncError = nil
             } catch {
                 lastSyncError = error.localizedDescription
             }
@@ -249,19 +266,25 @@ final class AppleRemindersService: AppleSyncProviding {
         if calendarSyncEnabled, let calID = reminder.externalCalendarEventID,
            await ensureCalendarAuthorized(),
            let ekEvent = lookupEvent(identifier: calID) {
+            let wasPaused = ekEvent.title?.hasPrefix("[Paused] ") == true
+            let isPaused = reminder.status == .paused
+            let scheduleChanged = abs(ekEvent.startDate.timeIntervalSince(reminder.targetDate)) > 2
+                || wasPaused != isPaused
             ekEvent.title = reminder.status == .paused
                 ? "[Paused] \(reminder.displayTitle)"
                 : reminder.displayTitle
-            ekEvent.startDate = reminder.targetDate
-            ekEvent.endDate = reminder.targetDate.addingTimeInterval(15 * 60)
-            ekEvent.alarms?.forEach { ekEvent.removeAlarm($0) }
-            if reminder.status != .paused {
-                ekEvent.addAlarm(EKAlarm(relativeOffset: 0))
+            if scheduleChanged {
+                let eventDuration = max(0, ekEvent.endDate.timeIntervalSince(ekEvent.startDate))
+                ekEvent.startDate = reminder.targetDate
+                ekEvent.endDate = reminder.targetDate.addingTimeInterval(eventDuration > 0 ? eventDuration : 15 * 60)
+                ekEvent.alarms?.forEach { ekEvent.removeAlarm($0) }
+                if !isPaused {
+                    ekEvent.addAlarm(EKAlarm(relativeOffset: 0))
+                }
             }
             markLocalWrite()
             do {
                 try eventStore.save(ekEvent, span: .thisEvent, commit: true)
-                lastSyncError = nil
             } catch {
                 lastSyncError = error.localizedDescription
             }
@@ -269,6 +292,7 @@ final class AppleRemindersService: AppleSyncProviding {
     }
 
     func syncCompleted(_ reminder: ReminderItem) async {
+        lastSyncError = nil
         if remindersSyncEnabled, let remID = reminder.externalReminderID,
            await ensureRemindersAuthorized(),
            let ekReminder = eventStore.calendarItem(withIdentifier: remID) as? EKReminder {
@@ -277,35 +301,57 @@ final class AppleRemindersService: AppleSyncProviding {
             markLocalWrite()
             do {
                 try eventStore.save(ekReminder, commit: true)
-                lastSyncError = nil
+            } catch {
+                lastSyncError = error.localizedDescription
+            }
+        }
+
+        if calendarSyncEnabled, let calID = reminder.externalCalendarEventID,
+           await ensureCalendarAuthorized(),
+           let ekEvent = lookupEvent(identifier: calID) {
+            ekEvent.alarms?.forEach { ekEvent.removeAlarm($0) }
+            markLocalWrite()
+            do {
+                try eventStore.save(ekEvent, span: .thisEvent, commit: true)
             } catch {
                 lastSyncError = error.localizedDescription
             }
         }
     }
 
-    func syncDeleted(reminderID: String?, calendarEventID: String?) async {
-        if let remID = reminderID, await ensureRemindersAuthorized(),
-           let ekReminder = eventStore.calendarItem(withIdentifier: remID) as? EKReminder {
-            markLocalWrite()
-            do {
-                try eventStore.remove(ekReminder, commit: true)
-                lastSyncError = nil
-            } catch {
-                lastSyncError = error.localizedDescription
+    func syncDeleted(reminderID: String?, calendarEventID: String?) async -> String? {
+        var errors: [String] = []
+        if remindersSyncEnabled, let remID = reminderID {
+            if await ensureRemindersAuthorized() {
+                if let ekReminder = eventStore.calendarItem(withIdentifier: remID) as? EKReminder {
+                    markLocalWrite()
+                    do {
+                        try eventStore.remove(ekReminder, commit: true)
+                    } catch {
+                        errors.append(error.localizedDescription)
+                    }
+                }
+            } else {
+                errors.append("Apple Reminders access is unavailable (\(authState.label)).")
             }
         }
 
-        if let calID = calendarEventID, await ensureCalendarAuthorized(),
-           let ekEvent = lookupEvent(identifier: calID) {
-            markLocalWrite()
-            do {
-                try eventStore.remove(ekEvent, span: .thisEvent, commit: true)
-                lastSyncError = nil
-            } catch {
-                lastSyncError = error.localizedDescription
+        if calendarSyncEnabled, let calID = calendarEventID {
+            if await ensureCalendarAuthorized() {
+                if let ekEvent = lookupEvent(identifier: calID) {
+                    markLocalWrite()
+                    do {
+                        try eventStore.remove(ekEvent, span: .thisEvent, commit: true)
+                    } catch {
+                        errors.append(error.localizedDescription)
+                    }
+                }
+            } else {
+                errors.append("Apple Calendar access is unavailable (\(calendarAuthState.label)).")
             }
         }
+        lastSyncError = errors.isEmpty ? nil : errors.joined(separator: "; ")
+        return lastSyncError
     }
 
     func fetchExternalSnapshot(for reminder: ReminderItem) async -> ExternalSyncSnapshot? {
@@ -378,11 +424,24 @@ final class AppleRemindersService: AppleSyncProviding {
 
     private func resolveTargetReminderList() -> EKCalendar? {
         let lists = eventStore.calendars(for: .reminder)
-        if let existing = lists.first(where: { $0.title.caseInsensitiveCompare(targetListName) == .orderedSame }) {
+        let namedLists = lists.filter {
+            $0.title.caseInsensitiveCompare(targetListName) == .orderedSame
+        }
+        let writableLists = namedLists.filter(\.allowsContentModifications)
+        if writableLists.count == 1, let existing = writableLists.first {
             return existing
         }
-        if let source = eventStore.defaultCalendarForNewReminders()?.source
-            ?? eventStore.sources.first(where: { $0.sourceType == .calDAV || $0.sourceType == .local }) {
+        if writableLists.count > 1 {
+            lastSyncError = "More than one writable Reminders list is named \"\(targetListName)\". Rename the duplicates in Apple Reminders so the destination is unambiguous."
+            return nil
+        }
+        if !namedLists.isEmpty {
+            lastSyncError = "The Reminders list named \"\(targetListName)\" is not writable. Choose or create a writable list."
+            return nil
+        }
+        let source = eventStore.defaultCalendarForNewReminders()?.source
+            ?? resolveFallbackSource(for: "Apple Reminders")
+        if let source {
             let created = EKCalendar(for: .reminder, eventStore: eventStore)
             created.title = targetListName
             created.source = source
@@ -391,19 +450,35 @@ final class AppleRemindersService: AppleSyncProviding {
                 reloadLists()
                 return created
             } catch {
-                // some accounts disallow creating custom reminder lists
+                lastSyncError = error.localizedDescription
+                return nil
             }
         }
-        return eventStore.defaultCalendarForNewReminders() ?? lists.first(where: \.allowsContentModifications)
+        if lastSyncError == nil {
+            lastSyncError = "Could not find or create a writable Reminders list named \"\(targetListName)\"."
+        }
+        return nil
     }
 
     private func resolveTargetEventCalendar() -> EKCalendar? {
-        let cals = eventStore.calendars(for: .event).filter(\.allowsContentModifications)
-        if let existing = cals.first(where: { $0.title.caseInsensitiveCompare(targetCalendarName) == .orderedSame }) {
+        let namedCalendars = eventStore.calendars(for: .event).filter {
+            $0.title.caseInsensitiveCompare(targetCalendarName) == .orderedSame
+        }
+        let writableCalendars = namedCalendars.filter(\.allowsContentModifications)
+        if writableCalendars.count == 1, let existing = writableCalendars.first {
             return existing
         }
-        if let source = eventStore.defaultCalendarForNewEvents?.source
-            ?? eventStore.sources.first(where: { $0.sourceType == .calDAV || $0.sourceType == .local }) {
+        if writableCalendars.count > 1 {
+            lastSyncError = "More than one writable calendar is named \"\(targetCalendarName)\". Rename the duplicates in Apple Calendar so the destination is unambiguous."
+            return nil
+        }
+        if !namedCalendars.isEmpty {
+            lastSyncError = "The calendar named \"\(targetCalendarName)\" is not writable. Choose or create a writable calendar."
+            return nil
+        }
+        let source = eventStore.defaultCalendarForNewEvents?.source
+            ?? resolveFallbackSource(for: "Apple Calendar")
+        if let source {
             let created = EKCalendar(for: .event, eventStore: eventStore)
             created.title = targetCalendarName
             created.source = source
@@ -412,10 +487,29 @@ final class AppleRemindersService: AppleSyncProviding {
                 reloadCalendars()
                 return created
             } catch {
-                // fall back to default calendar when source blocks custom calendars
+                lastSyncError = error.localizedDescription
+                return nil
             }
         }
-        return eventStore.defaultCalendarForNewEvents ?? cals.first
+        if lastSyncError == nil {
+            lastSyncError = "Could not find or create a writable calendar named \"\(targetCalendarName)\"."
+        }
+        return nil
+    }
+
+    private func resolveFallbackSource(for destination: String) -> EKSource? {
+        let sources = eventStore.sources.filter {
+            $0.sourceType == .calDAV || $0.sourceType == .local
+        }
+        guard sources.count == 1, let source = sources.first else {
+            if sources.isEmpty {
+                lastSyncError = "No writable account is available for \(destination). Choose an account in Apple Reminders or Apple Calendar."
+            } else {
+                lastSyncError = "Multiple Apple accounts can receive \(destination) items, and no default is selected. Set a default account or create the destination list/calendar first."
+            }
+            return nil
+        }
+        return source
     }
 
     private func markLocalWrite() {
@@ -435,12 +529,12 @@ final class AppleRemindersService: AppleSyncProviding {
     }
 
     private func scheduleExternalReconciliation() {
-        guard Date() >= suppressExternalNotificationUntil else { return }
         debounceTask?.cancel()
         debounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 650_000_000)
-            guard !Task.isCancelled, let self else { return }
-            guard Date() >= self.suppressExternalNotificationUntil else { return }
+            guard let self else { return }
+            let delay = max(0.65, self.suppressExternalNotificationUntil.timeIntervalSinceNow + 0.05)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
             self.onExternalStoreChanged?()
         }
     }

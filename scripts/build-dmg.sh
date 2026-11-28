@@ -12,7 +12,14 @@ fi
 CONFIG="${1:-release}"
 BUILD_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$BUILD_DIR/SpacedOut.app"
-DMG_PATH="$BUILD_DIR/SpacedOut.dmg"
+DMG_NAME="${2:-SpacedOut.dmg}"
+
+if [[ "$DMG_NAME" == */* || "$DMG_NAME" != *.dmg ]]; then
+  echo "Error: DMG name must be a plain filename ending in .dmg." >&2
+  exit 1
+fi
+
+DMG_PATH="$BUILD_DIR/$DMG_NAME"
 
 "$ROOT_DIR/scripts/build-app.sh" "$CONFIG"
 

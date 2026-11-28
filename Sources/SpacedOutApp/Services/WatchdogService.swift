@@ -1,12 +1,14 @@
 import Darwin
 import Foundation
+import Observation
 import SpacedOutCore
 
 @MainActor
+@Observable
 final class WatchdogService {
     nonisolated static let agentLabel = "com.spacedout.app.watchdog"
 
-    private enum AppliedMode: Equatable {
+    private enum AppliedMode: Equatable, Sendable {
         case disarmed
         case armed(String)
     }
@@ -17,6 +19,13 @@ final class WatchdogService {
     )
 
     private var lastAppliedMode: AppliedMode?
+    private var pendingMode: AppliedMode?
+    private(set) var lastError: String?
+
+    var isAgentArmed: Bool {
+        if case .armed = lastAppliedMode { return true }
+        return false
+    }
 
     var isSupportedInCurrentBundle: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.executablePath != nil
@@ -41,30 +50,48 @@ final class WatchdogService {
     func syncState(armed: Bool) {
         guard isSupportedInCurrentBundle, let execPath = Bundle.main.executablePath else { return }
         let desired: AppliedMode = armed ? .armed(execPath) : .disarmed
-        guard lastAppliedMode != desired else { return }
-        lastAppliedMode = desired
+        guard pendingMode != desired else { return }
+        guard lastAppliedMode != desired || pendingMode != nil else { return }
+        pendingMode = desired
 
         let plistURL = Self.plistURL
-        Self.agentQueue.async {
+        Self.agentQueue.async { [weak self] in
+            let succeeded: Bool
             if armed {
-                Self.installOrUpdateAgent(plistURL: plistURL, executablePath: execPath)
+                succeeded = Self.installOrUpdateAgent(plistURL: plistURL, executablePath: execPath)
             } else {
-                Self.uninstallAgent(plistURL: plistURL)
+                succeeded = Self.uninstallAgent(plistURL: plistURL)
+            }
+            Task { @MainActor [weak self] in
+                guard let self, self.pendingMode == desired else { return }
+                self.pendingMode = nil
+                if succeeded {
+                    self.lastAppliedMode = desired
+                    self.lastError = nil
+                } else {
+                    self.lastError = "Could not update the LaunchAgent. Check macOS login-item permissions and try again."
+                }
             }
         }
     }
 
     func syncStateAndWait(armed: Bool) {
         guard isSupportedInCurrentBundle, let execPath = Bundle.main.executablePath else { return }
-        lastAppliedMode = armed ? .armed(execPath) : .disarmed
 
         let plistURL = Self.plistURL
-        Self.agentQueue.sync {
+        let succeeded = Self.agentQueue.sync {
             if armed {
-                Self.installOrUpdateAgent(plistURL: plistURL, executablePath: execPath)
+                return Self.installOrUpdateAgent(plistURL: plistURL, executablePath: execPath)
             } else {
-                Self.uninstallAgent(plistURL: plistURL)
+                return Self.uninstallAgent(plistURL: plistURL)
             }
+        }
+        pendingMode = nil
+        if succeeded {
+            lastAppliedMode = armed ? .armed(execPath) : .disarmed
+            lastError = nil
+        } else {
+            lastError = "Could not update the LaunchAgent. Check macOS login-item permissions and try again."
         }
     }
 
@@ -158,9 +185,14 @@ final class WatchdogService {
         return Int64(tv.tv_sec)
     }
 
-    private nonisolated static func installOrUpdateAgent(plistURL: URL, executablePath: String) {
+    @discardableResult
+    private nonisolated static func installOrUpdateAgent(plistURL: URL, executablePath: String) -> Bool {
         let dir = plistURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            return false
+        }
 
         let desiredArgs = [executablePath, "--watchdog-ensure"]
         let domain = "gui/\(getuid())"
@@ -170,7 +202,7 @@ final class WatchdogService {
            let existingArgs = existingPlist["ProgramArguments"] as? [String],
            existingArgs == desiredArgs,
            runLaunchctl(["print", "\(domain)/\(agentLabel)"]) == 0 {
-            return
+            return true
         }
 
         let payload: [String: Any] = [
@@ -182,20 +214,30 @@ final class WatchdogService {
         ]
 
         guard let data = try? PropertyListSerialization.data(fromPropertyList: payload, format: .xml, options: 0) else {
-            return
+            return false
         }
-        try? data.write(to: plistURL, options: .atomic)
+        do {
+            try data.write(to: plistURL, options: .atomic)
+        } catch {
+            return false
+        }
 
         runLaunchctl(["bootout", "\(domain)/\(agentLabel)"])
-        runLaunchctl(["bootstrap", domain, plistURL.path])
+        return runLaunchctl(["bootstrap", domain, plistURL.path]) == 0
     }
 
-    private nonisolated static func uninstallAgent(plistURL: URL) {
+    @discardableResult
+    private nonisolated static func uninstallAgent(plistURL: URL) -> Bool {
         let domain = "gui/\(getuid())"
         if FileManager.default.fileExists(atPath: plistURL.path) {
             runLaunchctl(["bootout", "\(domain)/\(agentLabel)"])
-            try? FileManager.default.removeItem(at: plistURL)
+            do {
+                try FileManager.default.removeItem(at: plistURL)
+            } catch {
+                return false
+            }
         }
+        return true
     }
 
     @discardableResult

@@ -39,6 +39,13 @@ struct FloatingWidgetView: View {
         min(1.0, max(0.15, coordinator.engine.settings.widgetOpacity))
     }
 
+    private var timerRefreshInterval: TimeInterval {
+        let isVisible = isMenuBarPopover
+            ? coordinator.isMenuBarPopoverVisible
+            : coordinator.isWidgetVisible
+        return isVisible ? 1 : 60
+    }
+
     var body: some View {
         let scheme = effectiveColorScheme
         let inkPrimary = SpacedTheme.inkPrimary(for: scheme)
@@ -46,6 +53,7 @@ struct FloatingWidgetView: View {
         let inkMuted = SpacedTheme.inkMuted(for: scheme)
         let accent = SpacedTheme.accent(.mint, scheme: scheme)
         let activeList = coordinator.engine.activeOrPausedReminders
+        let overdueList = coordinator.engine.triggeredQueue
 
         VStack(alignment: .leading, spacing: 11) {
             headerBar(
@@ -55,6 +63,13 @@ struct FloatingWidgetView: View {
                 accent: accent,
                 activeCount: activeList.count
             )
+
+            if let persistenceError = coordinator.engine.lastPersistenceError {
+                Label("Could not save local data: \(persistenceError)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if let preAlert = coordinator.engine.currentPreAlertReminder,
                !coordinator.engine.settings.presentationSafeMode {
@@ -74,6 +89,10 @@ struct FloatingWidgetView: View {
                 inkPrimary: inkPrimary,
                 accent: accent
             )
+
+            if !overdueList.isEmpty {
+                triggeredRemindersSection(overdueList, scheme: scheme)
+            }
 
             if coordinator.isDialExpanded {
                 HStack {
@@ -99,13 +118,13 @@ struct FloatingWidgetView: View {
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }
 
-            if activeList.isEmpty {
+            if activeList.isEmpty && overdueList.isEmpty {
                 idleFooter(
                     scheme: scheme,
                     inkMuted: inkMuted,
                     accent: accent
                 )
-            } else {
+            } else if !activeList.isEmpty {
                 timersListSection(activeList)
             }
         }
@@ -265,7 +284,7 @@ struct FloatingWidgetView: View {
     @ViewBuilder
     private func preAlertBanner(_ item: ReminderItem, scheme: ColorScheme) -> some View {
         let amber = SpacedTheme.urgencyAmber(for: scheme)
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        TimelineView(.periodic(from: .now, by: timerRefreshInterval)) { context in
             let secs = max(1, Int(ceil(item.remainingSeconds(at: context.date))))
             HStack(spacing: 8) {
                 Image(systemName: "bell.and.waves.left.and.right")
@@ -443,10 +462,33 @@ struct FloatingWidgetView: View {
     private var calendarSyncNote: String {
         let rem = coordinator.engine.settings.appleRemindersSyncEnabled
         let cal = coordinator.engine.settings.appleCalendarSyncEnabled
-        if rem && cal { return "Syncs to Apple Reminders & Calendar" }
-        if rem { return "Syncs to Apple Reminders" }
-        if cal { return "Syncs to Apple Calendar" }
-        return "Local only (Apple sync off in Settings)"
+        var destinations: [String] = []
+        var unavailable: [String] = []
+
+        if rem {
+            if coordinator.remindersSync.authState == .authorized {
+                destinations.append("Apple Reminders")
+            } else {
+                unavailable.append("Reminders access: \(coordinator.remindersSync.authState.label)")
+            }
+        }
+        if cal {
+            if coordinator.remindersSync.calendarAuthState == .authorized {
+                destinations.append("Apple Calendar")
+            } else {
+                unavailable.append("Calendar access: \(coordinator.remindersSync.calendarAuthState.label)")
+            }
+        }
+
+        guard !destinations.isEmpty else {
+            return unavailable.isEmpty
+                ? "Local only (Apple sync off in Settings)"
+                : "Local copy; \(unavailable.joined(separator: " · "))"
+        }
+        let destinationNote = "Syncs to \(destinations.joined(separator: " & "))"
+        return unavailable.isEmpty
+            ? destinationNote
+            : "\(destinationNote); \(unavailable.joined(separator: " · "))"
     }
 
     @ViewBuilder
@@ -521,19 +563,104 @@ struct FloatingWidgetView: View {
         }
     }
 
+    private func triggeredRemindersSection(_ list: [ReminderItem], scheme: ColorScheme) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label("Overdue", systemImage: "bell.badge.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+
+            ForEach(list) { item in
+                TimelineView(.periodic(from: .now, by: timerRefreshInterval)) { context in
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.isHelpStartEnabled ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(SpacedTheme.inkPrimary(for: scheme))
+                                    .lineLimit(1)
+                                if item.isHelpStartEnabled {
+                                    Text("For \(item.displayTitle) · \(item.formattedRemaining(at: context.date)) overdue")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                                        .lineLimit(1)
+                                } else {
+                                    Text("\(item.formattedRemaining(at: context.date)) overdue")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                                }
+                            }
+
+                            Spacer(minLength: 4)
+                        }
+
+                        if item.isHelpStartEnabled {
+                            HStack(spacing: 5) {
+                                Button("Start 2 min") {
+                                    coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .tint(SpacedTheme.accent(.mint, scheme: scheme))
+
+                                Spacer(minLength: 2)
+
+                                Button("Later") {
+                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+
+                                Button("Already done") {
+                                    coordinator.resolveAlert(id: item.id, action: .complete)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        } else {
+                            HStack {
+                                Spacer()
+                                Button("Complete") {
+                                    coordinator.resolveAlert(id: item.id, action: .complete)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .tint(SpacedTheme.accent(.mint, scheme: scheme))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(SpacedTheme.cardSurface(for: scheme, glassOpacity: glassOpacity))
+                    )
+                }
+            }
+        }
+        .padding(9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(SpacedTheme.overdueCoral(for: scheme).opacity(0.08))
+        )
+    }
+
     private func rowView(for item: ReminderItem) -> some View {
         ReminderRowView(
             item: item,
             glassOpacity: glassOpacity,
             onTogglePause: { coordinator.togglePause(id: item.id) },
             onAdjust: { delta in coordinator.adjustRemaining(id: item.id, deltaSeconds: delta) },
-            onEdit: { title, duration, targetDate, accent in
+            onEdit: { title, duration, targetDate, accent, firstStep, privateReason in
                 coordinator.updateReminder(
                     id: item.id,
                     title: title,
                     durationSeconds: duration,
                     targetDate: targetDate,
-                    accent: accent
+                    accent: accent,
+                    firstStep: firstStep,
+                    privateReason: privateReason
                 )
             },
             onPreparePopover: { coordinator.ensureActivePanelKey() },
@@ -556,7 +683,7 @@ struct FloatingWidgetView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(accent)
-                    Text("\(stats.completedCount) done today · \(stats.totalFocusMinutes)m")
+                    Text("\(stats.completedCount) done today · \(stats.totalElapsedMinutes)m elapsed")
                         .font(.system(size: 11))
                         .foregroundStyle(inkMuted)
                 }
@@ -616,6 +743,7 @@ private struct CalendarSchedulePopover: View {
     @State private var title: String
     @State private var targetDate: Date
     @State private var selectedAccent: AccentPreset = .mint
+    @State private var scheduleError: String?
 
     init(
         initialTitle: String,
@@ -671,6 +799,15 @@ private struct CalendarSchedulePopover: View {
                 displayedComponents: [.hourAndMinute]
             )
             .font(.system(size: 12))
+            .onChange(of: targetDate) { _, _ in
+                scheduleError = nil
+            }
+
+            if let scheduleError {
+                Text(scheduleError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
 
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.2.circlepath")
@@ -702,8 +839,11 @@ private struct CalendarSchedulePopover: View {
     }
 
     private func scheduleNow() {
-        let safeDate = max(Date().addingTimeInterval(15), targetDate)
-        onSchedule(title, safeDate, selectedAccent)
+        guard targetDate > Date().addingTimeInterval(15) else {
+            scheduleError = "Choose a future time at least 15 seconds from now."
+            return
+        }
+        onSchedule(title, targetDate, selectedAccent)
     }
 
     private func nextOccurrence(hour: Int, minute: Int) -> Date {
