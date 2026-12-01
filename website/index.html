@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpacedOut | Timers &amp; Scheduled Reminders for macOS</title>
+  <meta name="description" content="Press ⌥ Space, type tea 4m or dentist tomorrow 9am, and hit Return. Follow countdowns in a floating widget or menu bar, with native banners or unmissable full-screen alerts." />
+  <link rel="icon" type="image/png" href="assets/images/app-icon.png" />
+
+  <link rel="preload" href="assets/fonts/Geist-Regular.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="assets/fonts/Geist-Medium.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="assets/fonts/Geist-Bold.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="assets/fonts/GeistMono-Regular.woff2" as="font" type="font/woff2" crossorigin />
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("spacedout-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+          document.documentElement.style.colorScheme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#top" class="nav-brand">
+        <img src="assets/images/app-icon.png" alt="SpacedOut icon" class="nav-brand-icon" width="28" height="28" />
+        <span>SpacedOut</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#alerts">Alerts</a>
+        <a href="#schedule">Schedule</a>
+        <a href="#beta">v1.0.2 Beta</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Toggle color theme">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <span data-theme-label>Light</span>
+        </button>
+
+        <a href="https://github.com/gagankishoreint-glitch/SpacedOut" class="btn btn-secondary btn-sm" target="_blank" rel="noopener" aria-label="View SpacedOut on GitHub">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          <span>GitHub</span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path d="M7 17L17 7M7 7h10v10" />
+          </svg>
+        </a>
+
+        <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1" class="btn btn-primary btn-sm" target="_blank" rel="noopener">
+          Download
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero with Atmospheric Sky Backdrop -->
+    <section class="hero-backdrop">
+      <div class="container hero">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <div class="hero-app-row reveal reveal-down" data-delay="40">
+              <img src="assets/images/app-icon.png" alt="SpacedOut macOS app icon" class="hero-app-icon" width="72" height="72" />
+              <div class="hero-meta-badges">
+                <span class="tag-pill tag-pill--accent"><span class="status-dot"></span> v1.0.1 Stable</span>
+                <span class="tag-pill">macOS 14+</span>
+                <span class="tag-pill">MIT License</span>
+              </div>
+            </div>
+
+            <h1 class="h1-display reveal" data-delay="100">
+              Timers and reminders, impossible to miss.
+            </h1>
+
+            <p class="lede reveal" data-delay="180">
+              Press <kbd>⌥ Space</kbd>, type <code>tea 4m</code> or <code>dentist tomorrow 9am</code>, and hit Return. Follow the countdown in a floating widget or your menu bar, then receive a native banner or a full-screen alert.
+            </p>
+
+            <div class="hero-actions reveal" data-delay="260">
+              <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1" class="btn btn-primary" target="_blank" rel="noopener">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/>
+                </svg>
+                Download v1.0.1 for Mac
+              </a>
+              <a href="#beta" class="btn btn-secondary">
+                Explore v1.0.2 Beta
+              </a>
+            </div>
+
+            <p class="hero-install-note reveal" data-delay="320">
+              <span>Ad-hoc signed DMG · Open via <strong>Privacy &amp; Security → Open Anyway</strong> if prompted.</span>
+            </p>
+          </div>
+
+          <div class="hero-visual">
+            <div class="media-frame media-frame--bare media-frame--widget reveal" data-delay="160">
+              <img src="assets/images/widget-dark.png" alt="SpacedOut floating widget in dark mode" class="theme-img theme-img--dark" width="818" height="346" />
+              <img src="assets/images/widget-light.png" alt="SpacedOut floating widget in light mode" class="theme-img theme-img--light" width="818" height="346" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Facts Strip -->
+      <div class="facts-strip">
+        <div class="container">
+          <dl class="facts-grid">
+            <div class="fact-item reveal" data-delay="50">
+              <dt>Global Hotkey</dt>
+              <dd><kbd>⌥ Space</kbd> to show or hide anywhere (configurable)</dd>
+            </div>
+            <div class="fact-item reveal" data-delay="120">
+              <dt>Built Native</dt>
+              <dd>macOS 14+ · Swift 5.10 · Zero external dependencies</dd>
+            </div>
+            <div class="fact-item reveal" data-delay="190">
+              <dt>Sync &amp; Export</dt>
+              <dd>Apple Reminders &amp; Calendar · <code>.ics</code> &amp; <code>.txt</code> exports</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- Open Editorial Split: Controls & Appearance -->
+    <section id="features" class="section-open">
+      <div class="container">
+        <div class="split-grid split-grid--center">
+          <div class="reveal">
+            <p class="eyebrow">Desktop Controls &amp; Glass</p>
+            <h2 class="h2-section">Designed to stay out of your way, until it shouldn't.</h2>
+            <div class="media-frame media-frame--bare media-frame--dial" style="max-width: 380px; margin-top: 28px;">
+              <img src="assets/images/dial-dark.png" alt="SpacedOut floating widget with expanded rotary dial in dark mode" class="theme-img theme-img--dark" width="816" height="902" loading="lazy" />
+              <img src="assets/images/dial-light.png" alt="SpacedOut floating widget with expanded rotary dial in light mode" class="theme-img theme-img--light" width="817" height="902" loading="lazy" />
+            </div>
+          </div>
+
+          <div class="reveal" data-delay="100">
+            <p class="body-copy">
+              Run SpacedOut as a translucent floating widget, a menu bar popover, or both. Pause, resume, rename, adjust time, complete, or delete any running reminder directly from either surface.
+            </p>
+
+            <div class="feature-list">
+              <div class="feature-list-item">
+                <h3>Presets &amp; Tactile Rotary Dial</h3>
+                <p class="body-copy">Start a countdown with customizable quick-preset buttons (<code>5m</code>, <code>10m</code>, <code>15m</code>, <code>25m</code>) or expand the rotary dial with trackpad haptic ticks.</p>
+              </div>
+              <div class="feature-list-item">
+                <h3>Adaptive Glass &amp; Accent Themes</h3>
+                <p class="body-copy">Choose Light, Dark, or System appearance, tune the widget's glass opacity, and switch between five built-in accents defined in <code>Theme.swift</code>.</p>
+                <div class="accent-row" aria-label="SpacedOut theme accents">
+                  <span class="accent-chip"><span class="accent-swatch" style="background:#33d499"></span>Mint</span>
+                  <span class="accent-chip"><span class="accent-swatch" style="background:#38bdf8"></span>Sky</span>
+                  <span class="accent-chip"><span class="accent-swatch" style="background:#fabf24"></span>Amber</span>
+                  <span class="accent-chip"><span class="accent-swatch" style="background:#fa7085"></span>Coral</span>
+                  <span class="accent-chip"><span class="accent-swatch" style="background:#94a3b8"></span>Slate</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="container"><hr class="dotted-rule" /></div>
+
+    <!-- Inset Rounded Card: Full-Screen Alerts -->
+    <section id="alerts" class="section-open">
+      <div class="container">
+        <div class="inset-card reveal">
+          <div class="split-grid split-grid--center">
+            <div>
+              <p class="eyebrow">Unmissable Alerts</p>
+              <h2 class="h2-section">A due reminder that actually gets your attention.</h2>
+              <p class="body-copy" style="margin-top: 18px;">
+                Choose a native macOS notification banner, a full-screen overlay across connected displays, or an advance pre-alert before the deadline arrives. Sound and supported trackpad haptics are configurable.
+              </p>
+              <p class="body-copy" style="margin-top: 14px;">
+                Presenting or screen-sharing? Enable <strong>Presentation Safe Mode</strong> to automatically substitute native banners for full-screen takeovers.
+              </p>
+
+              <div class="shortcut-bar" aria-label="Full-screen alert keyboard shortcuts">
+                <span class="tag-pill"><kbd>Space</kbd> / <kbd>Return</kbd> Complete</span>
+                <span class="tag-pill"><kbd>1</kbd>–<kbd>4</kbd> Snooze (+1m / +5m / +10m / +15m)</span>
+                <span class="tag-pill"><kbd>Esc</kbd> Dismiss</span>
+              </div>
+            </div>
+
+            <div class="media-frame">
+              <img src="assets/images/alert-dark.png" alt="SpacedOut full-screen alert in dark mode showing overdue status, Complete button, snooze options, and keyboard shortcuts" class="theme-img theme-img--dark" width="1200" height="750" loading="lazy" />
+              <img src="assets/images/alert-light.png" alt="SpacedOut full-screen alert in light mode showing overdue status and Complete button" class="theme-img theme-img--light" width="1200" height="750" loading="lazy" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Column Bento Feature Cards -->
+    <section class="section-open" style="padding-top: 0;">
+      <div class="container">
+        <div class="reveal">
+          <p class="eyebrow">Built for Reliability</p>
+          <h2 class="h2-section">Local-first, synced when you want it.</h2>
+        </div>
+
+        <div class="bento-grid-3">
+          <article class="bento-card reveal" data-delay="60">
+            <div class="icon-tile" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="3" y="4" width="18" height="18" rx="3" />
+                <path d="M16 2v4M8 2v4M3 10h18" />
+              </svg>
+            </div>
+            <h3 class="h3-card">Apple Reminders &amp; Calendar</h3>
+            <p class="body-copy">
+              Sync linked reminders and calendar events through EventKit. Each integration has its own toggle and permission flow, with <code>.ics</code> calendar export built in.
+            </p>
+          </article>
+
+          <article class="bento-card reveal" data-delay="140">
+            <div class="icon-tile" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5M12 7v5l3 2" />
+              </svg>
+            </div>
+            <h3 class="h3-card">History &amp; Activity Log</h3>
+            <p class="body-copy">
+              Search completed and dismissed tasks, inspect the Activity Log, export logs as <code>.txt</code>, and re-run any past timer or reminder with one click.
+            </p>
+          </article>
+
+          <article class="bento-card reveal" data-delay="220">
+            <div class="icon-tile" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </div>
+            <h3 class="h3-card">Wake &amp; Relaunch Recovery</h3>
+            <p class="body-copy">
+              Deadlines are saved atomically in local JSON (<code>state.json</code>) and checked after Mac wake or relaunch. An optional per-user LaunchAgent keeps outstanding reminders covered.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="container"><hr class="dotted-rule" /></div>
+
+    <!-- Schedule Picker Split -->
+    <section id="schedule" class="section-open">
+      <div class="container">
+        <div class="split-grid split-grid--center">
+          <div class="media-frame media-frame--bare media-frame--transparent reveal">
+            <img src="assets/images/schedule-reminder-dark.png" alt="SpacedOut schedule reminder popover in dark mode" class="theme-img theme-img--dark" width="974" height="899" loading="lazy" />
+            <img src="assets/images/schedule-reminder-light.png" alt="SpacedOut schedule reminder popover in light mode" class="theme-img theme-img--light" width="969" height="897" loading="lazy" />
+          </div>
+
+          <div class="reveal" data-delay="120">
+            <p class="eyebrow">Natural Capture &amp; Calendar</p>
+            <h2 class="h2-section">Type a phrase or pick a date in two clicks.</h2>
+            <p class="body-copy" style="margin-top: 18px;">
+              SpacedOut parses durations like <code>1h30m deep work</code>, relative times like <code>Application form tomorrow 9am</code>, and specific calendar dates like <code>nov 25 2:30pm</code>.
+            </p>
+            <p class="body-copy" style="margin-top: 14px;">
+              Prefer clicking? Open the Schedule Reminder popover for quick jumps (<code>+1h</code>, <code>Tonight 8pm</code>, <code>Tomorrow 9am</code>) or pick an exact date and time with Apple sync status right underneath.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inset Beta Card: v1.0.2 Beta 1 -->
+    <section id="beta" class="section-open" style="padding-top: 0;">
+      <div class="container">
+        <div class="inset-card inset-card--alt reveal">
+          <div class="split-grid">
+            <div>
+              <p class="eyebrow">Preview · v1.0.2 Beta 1</p>
+              <h2 class="h2-section">Help me start, for tasks that feel heavy.</h2>
+              <p class="body-copy" style="margin-top: 18px;">
+                Published as a prerelease (tag <code>v1.0.1-beta.1</code>), Beta 1 adds an optional <strong>Help me start</strong> workflow when starting and finishing mean different things, plus an actionable <strong>Overdue</strong> section in the widget.
+              </p>
+              <div class="hero-actions" style="margin-top: 24px;">
+                <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1-beta.1" class="btn btn-secondary" target="_blank" rel="noopener">
+                  View v1.0.2 Beta 1 on GitHub ↗
+                </a>
+              </div>
+            </div>
+
+            <div class="feature-list" style="margin-top: 0;">
+              <div class="feature-list-item" style="border-top: 0; padding-top: 0;">
+                <h3>1. Add a first step &amp; private reason</h3>
+                <p class="body-copy">Expand <strong>Help me start</strong> in the Edit popover. Your first step can appear in notifications; your private reason stays strictly in local app data.</p>
+              </div>
+              <div class="feature-list-item">
+                <h3>2. Choose "Start 2 min" when due</h3>
+                <p class="body-copy">Start a quiet 2-minute countdown without marking the task done, defer with <strong>Later</strong> (5 minutes), or choose <strong>Already done</strong>. After two snoozes, Edit gently offers <strong>Adjust plan</strong>.</p>
+              </div>
+              <div class="feature-list-item">
+                <h3>Tester note on shared data</h3>
+                <p class="body-copy">Stable and beta share <code>~/Library/Application Support/SpacedOut/state.json</code>. Back up <code>state.json</code> or test in a separate macOS user account before trying the beta.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section-open" style="padding-top: 0;">
+      <div class="container">
+        <div class="reveal" style="text-align: center;">
+          <p class="eyebrow">Questions</p>
+          <h2 class="h2-section">Everything you need to know</h2>
+        </div>
+
+        <div class="faq-list reveal" data-delay="100" data-faq-list>
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-1" id="faq-q-1">
+              <span>Why does macOS ask to "Open Anyway" on first launch?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="faq-panel" id="faq-1" role="region" aria-labelledby="faq-q-1" hidden>
+              SpacedOut releases use ad-hoc signing and are not Apple-notarized. Open <code>SpacedOut.dmg</code>, drag SpacedOut to Applications, and if macOS blocks the first launch, open <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-2" id="faq-q-2">
+              <span>Does SpacedOut require an account or internet connection?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="faq-panel" id="faq-2" role="region" aria-labelledby="faq-q-2" hidden>
+              No. Timers, history, and preferences are stored locally in <code>state.json</code>. Apple Reminders and Calendar sync through EventKit are optional and controlled in <strong>Settings → Sync &amp; System</strong>.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-3" id="faq-q-3">
+              <span>What happens if my Mac sleeps or restarts?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="faq-panel" id="faq-3" role="region" aria-labelledby="faq-q-3" hidden>
+              SpacedOut saves deadlines locally and checks for overdue reminders after wake or relaunch. An optional per-user LaunchAgent can relaunch the app while reminders remain outstanding (recovery after interruption, not an alarm while powered off).
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-4" id="faq-q-4">
+              <span>Is there an iPhone or Apple Watch app?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="faq-panel" id="faq-4" role="region" aria-labelledby="faq-q-4" hidden>
+              The repository is macOS-only (macOS 14+). Cross-device visibility comes from enabling EventKit sync with your Apple Reminders and Calendar account.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-5" id="faq-q-5">
+              <span>Can I inspect or build SpacedOut from source?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="faq-panel" id="faq-5" role="region" aria-labelledby="faq-q-5" hidden>
+              Yes. SpacedOut is MIT-licensed with zero external Swift package dependencies. With Xcode 15.3 or later, run <code>make test</code>, <code>make run</code>, or <code>make dmg</code> from the repository root.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <hr class="dotted-rule" />
+      <div class="footer-grid">
+        <div>
+          <a href="#top" class="nav-brand">
+            <img src="assets/images/app-icon.png" alt="SpacedOut icon" class="nav-brand-icon" width="28" height="28" />
+            <span>SpacedOut</span>
+          </a>
+          <p class="body-copy" style="margin-top: 10px; max-width: 320px; font-size: 0.88rem;">
+            Timers and scheduled reminders for macOS 14+.
+          </p>
+        </div>
+
+        <div class="footer-links" style="align-items: center;">
+          <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1" class="link-underlined" target="_blank" rel="noopener">v1.0.1 Stable</a>
+          <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1-beta.1" class="link-underlined" target="_blank" rel="noopener">v1.0.2 Beta 1</a>
+          <a href="https://github.com/gagankishoreint-glitch/SpacedOut/blob/v1.0.1/LICENSE" class="link-underlined" target="_blank" rel="noopener">MIT License</a>
+        </div>
+
+        <div class="footer-badges">
+          <a href="https://macnative.io/apps/spacedout?utm_source=macnative-badge&amp;utm_medium=referral" class="footer-badge-link" target="_blank" rel="noopener" aria-label="Listed on MacNative.io">
+            <span class="footer-badge-icon" aria-hidden="true">
+              <svg width="26" height="28" viewBox="0 0 285 310" fill="none">
+                <g stroke="#35294D" stroke-width="14" stroke-linejoin="round">
+                  <path d="M215 18 257 51Q269 60 269 78V248Q269 265 252 275L218 292 199 156Z" fill="#7350B5"/>
+                  <path d="M44 18H206Q232 18 232 46V263Q232 292 205 292H43Q16 292 16 264V48Q16 18 44 18Z" fill="#FFF9EF"/>
+                  <rect x="40" y="49" width="167" height="151" rx="24" fill="#E0D3F5"/>
+                  <rect x="40" y="219" width="167" height="49" rx="12" fill="#E0D3F5"/>
+                  <rect x="94" y="237" width="61" height="14" rx="7" fill="#F0BEA8" stroke-width="10"/>
+                </g>
+                <g fill="#35294D">
+                  <ellipse cx="92" cy="127" rx="8" ry="14"/>
+                  <ellipse cx="154" cy="127" rx="8" ry="14"/>
+                </g>
+                <path d="M112 151Q123 168 135 151" stroke="#35294D" stroke-width="14" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="footer-badge-text">
+              <span class="footer-badge-kicker">Listed on</span>
+              <span class="footer-badge-name">MacNative.io</span>
+            </span>
+          </a>
+
+          <a href="https://github.com/gagankishoreint-glitch/SpacedOut" class="footer-badge-link footer-badge-link--dark" target="_blank" rel="noopener" aria-label="Open Source on GitHub">
+            <span class="footer-badge-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
+              </svg>
+            </span>
+            <span class="footer-badge-text">
+              <span class="footer-badge-kicker">Open Source on</span>
+              <span class="footer-badge-name">GitHub</span>
+            </span>
+          </a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>SpacedOut · Open Source macOS Utility</span>
+        <span>Built with SwiftUI &amp; AppKit · Zero external dependencies</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
