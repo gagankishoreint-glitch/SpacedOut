@@ -18,6 +18,8 @@ Manage Apple Reminders and Calendar sync in **Settings → Sync & System**.
 
 **[Help me start (beta)](docs/BETA_TESTING.md):** Choose **Edit → Help me start** to give a reminder a first step. When it’s due, **Start 2 min** begins a quiet timer without marking the task complete.
 
+<a href="https://macnative.io/apps/spacedout?utm_source=macnative-badge&utm_medium=referral" target="_blank" rel="noopener"><img src="https://macnative.io/badge?kind=listed&theme=default&slug=spacedout&small=1&rounded=1" alt="Listed on MacNative" width="168" height="44" /></a>
+
 ## Build from source
 
 With Xcode 15.3 or later installed, run `make run` from the repository root to build and launch the app. Use `make dmg` to create a disk image.
