@@ -10,7 +10,7 @@ Timers and scheduled reminders for macOS. Follow a countdown in your menu bar or
 
 Open `SpacedOut.dmg` and drag **SpacedOut** to **Applications**. Releases are not notarized. If macOS blocks the first launch and you trust the download, choose **Open Anyway** in **System Settings → Privacy & Security**.
 
-<a href="https://macnative.io/apps/spacedout?utm_source=macnative-badge&utm_medium=referral" target="_blank" rel="noopener"><img src="https://macnative.io/badge?kind=listed&theme=default&slug=spacedout&small=1&rounded=1" alt="Listed on MacNative" width="168" height="44" /></a>
+<a href="https://macnative.io/apps/spacedout?utm_source=macnative-badge&utm_medium=referral" target="_blank" rel="noopener"><img src="https://macnative.io/badge?kind=listed&theme=default&slug=spacedout" alt="Listed on MacNative" width="212" height="58" /></a>
 
 ## Quick capture
 
