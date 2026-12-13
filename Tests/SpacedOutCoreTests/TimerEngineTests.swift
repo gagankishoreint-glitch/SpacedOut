@@ -333,8 +333,10 @@ final class TimerEngineTests: XCTestCase {
 
         XCTAssertTrue(engine.startHelpTimer(id: first.id))
         XCTAssertEqual(engine.quietStartQueue.map(\.id), [first.id])
+        XCTAssertFalse(engine.startHelpTimer(id: first.id), "Repeated starts must not reset the active countdown")
         XCTAssertFalse(engine.startHelpTimer(id: second.id))
         XCTAssertEqual(engine.triggeredQueue.map(\.id), [second.id])
+        XCTAssertEqual(engine.quietStartQueue.map(\.id), [first.id])
 
         engine.snoozeReminder(id: first.id, addedSeconds: 300)
         XCTAssertEqual(engine.quietStartQueue, [])

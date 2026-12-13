@@ -308,7 +308,7 @@ private struct ReminderEditPopover: View {
     @State private var initialAccent: AccentPreset
     @State private var firstStep: String
     @State private var privateReason: String
-    @State private var privateReasonExpanded = false
+    @State private var privateReasonExpanded: Bool
     @State private var scheduleError: String?
 
     init(
@@ -336,6 +336,7 @@ private struct ReminderEditPopover: View {
         _initialAccent = State(initialValue: item.accent)
         _firstStep = State(initialValue: item.firstStep ?? "")
         _privateReason = State(initialValue: item.privateReason ?? "")
+        _privateReasonExpanded = State(initialValue: item.privateReason != nil)
     }
 
     var body: some View {

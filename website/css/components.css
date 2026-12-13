@@ -46,7 +46,7 @@
 }
 
 .btn-secondary:hover {
-  border-color: var(--accent-border);
+  border-color: var(--border-hairline);
   background: var(--bg-chip);
 }
 
@@ -74,7 +74,7 @@
 }
 
 .theme-toggle:hover {
-  border-color: var(--accent-border);
+  border-color: var(--border-hairline);
 }
 
 /* Pill Tags */
@@ -149,6 +149,132 @@
 .media-frame--transparent img {
   border-radius: 0;
   filter: drop-shadow(0 20px 38px rgba(0, 0, 0, 0.32));
+}
+
+/* A restrained, illustrative quick-capture scene for the hero. */
+.capture-scene {
+  position: relative;
+  z-index: 1;
+  padding: 22px 24px 25px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-mono);
+}
+
+.capture-scene-top,
+.capture-scene-input {
+  display: flex;
+  align-items: center;
+}
+
+.capture-scene-top {
+  gap: 9px;
+  color: var(--ink-muted);
+  font-size: 10px;
+  letter-spacing: 0.09em;
+}
+
+.capture-scene-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+
+.capture-scene-hint {
+  margin-left: auto;
+  color: var(--ink-muted);
+}
+
+.capture-scene-input {
+  gap: 11px;
+  min-height: 58px;
+  margin-top: 14px;
+  padding: 0 13px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chip);
+  color: var(--ink-primary);
+  font-size: clamp(0.9rem, 1.25vw, 1.05rem);
+}
+
+.capture-scene-prompt {
+  color: var(--ink-muted);
+}
+
+.capture-typewriter {
+  white-space: pre;
+}
+
+.capture-cursor {
+  width: 1px;
+  height: 1.15em;
+  background: var(--ink-primary);
+  animation: cursor-blink 1s steps(2, start) infinite;
+}
+
+.capture-scene-input kbd {
+  margin-left: auto;
+  color: var(--ink-secondary);
+}
+
+.capture-scene-tooltip {
+  position: absolute;
+  right: 30px;
+  bottom: -36px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 220px;
+  padding: 11px 13px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 13px;
+  background: var(--bg-page);
+  box-shadow: var(--shadow-card);
+  opacity: 0;
+  transform: translateY(-5px);
+  transition: opacity 250ms ease, transform 250ms ease;
+  font-family: var(--font-sans);
+}
+
+.capture-scene-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.capture-tooltip-icon {
+  color: var(--ink-muted);
+  font-size: 20px;
+}
+
+.capture-scene-tooltip strong,
+.capture-scene-tooltip small {
+  display: block;
+}
+
+.capture-scene-tooltip strong {
+  color: var(--ink-primary);
+  font-size: 12px;
+}
+
+.capture-scene-tooltip small {
+  color: var(--ink-muted);
+  font-size: 10px;
+}
+
+.capture-tooltip-action {
+  margin-left: auto;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--bg-chip);
+  color: var(--ink-secondary);
+  font-size: 10px;
+}
+
+@keyframes cursor-blink {
+  to { visibility: hidden; }
 }
 
 /* Theme-Aware Image Switching */
@@ -233,9 +359,9 @@
   border-radius: 15px;
   display: grid;
   place-items: center;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  color: var(--accent);
+  background: var(--bg-chip);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
 }
 
 /* Theme Swatch Row (Matches Theme.swift AccentPreset) */
@@ -296,7 +422,7 @@
 }
 
 .capture-input-wrap:focus-within {
-  border-color: var(--accent);
+  border-color: var(--border-hairline);
 }
 
 .capture-input {
@@ -347,9 +473,9 @@
 
 .preset-btn:hover,
 .preset-btn[aria-pressed="true"] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--border-hairline);
+  background: var(--bg-surface-elevated);
+  color: var(--ink-primary);
 }
 
 .capture-preview {
@@ -376,7 +502,7 @@
 .capture-preview-badge {
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  color: var(--accent);
+  color: var(--ink-secondary);
   white-space: nowrap;
 }
 
@@ -408,26 +534,27 @@
 /* FAQ Accordion (#2) */
 .faq-list {
   max-width: 780px;
-  margin: 36px auto 0;
+  margin: 48px auto 0;
   display: grid;
-  gap: 12px;
 }
 
 .faq-item {
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
   overflow: hidden;
+}
+
+.faq-item:first-child {
+  border-top: 1px solid var(--border-subtle);
 }
 
 .faq-trigger {
   width: 100%;
-  padding: 18px 22px;
+  padding: 16px 2px;
   border: 0;
   background: transparent;
   color: var(--ink-primary);
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 0.94rem;
+  font-weight: 500;
   text-align: left;
   display: flex;
   align-items: center;
@@ -444,12 +571,12 @@
 
 .faq-trigger[aria-expanded="true"] .faq-chevron {
   transform: rotate(180deg);
-  color: var(--accent);
+  color: var(--ink-secondary);
 }
 
 .faq-panel {
-  padding: 0 22px 18px;
-  font-size: 0.94rem;
+  padding: 0 26px 18px 2px;
+  font-size: 0.88rem;
   line-height: 1.7;
   color: var(--ink-secondary);
 }

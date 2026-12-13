@@ -78,7 +78,7 @@ struct FullScreenAlertView: View {
                         Text(
                             coordinator.testPreviewReminder != nil
                                 ? "ALERT PREVIEW"
-                                : (isQuietCountdown ? "QUIET START" : (item.hasFirstStep ? "HELP ME START" : "TIME'S UP"))
+                                : (isQuietCountdown ? "QUIET START" : (item.hasFirstStep ? "HELP ME START" : "DUE NOW"))
                         )
                             .font(.system(size: 12, weight: .bold))
                             .tracking(1.8)
@@ -123,7 +123,7 @@ struct FullScreenAlertView: View {
                                 Circle()
                                     .stroke(accent.opacity(0.14), lineWidth: 3)
                                 Circle()
-                                    .trim(from: 0, to: 1 - remaining / 120)
+                                    .trim(from: 0, to: min(1, max(0, 1 - remaining / 120)))
                                     .stroke(accent.opacity(0.55), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                                     .rotationEffect(.degrees(-90))
                                 Circle()
@@ -203,6 +203,7 @@ struct FullScreenAlertView: View {
                             }
                             .buttonStyle(.plain)
                             .contentShape(Capsule())
+                            .disabled(!coordinator.engine.quietStartQueue.isEmpty)
 
                             Button("Already done") {
                                 coordinator.resolveAlert(id: item.id, action: .complete)

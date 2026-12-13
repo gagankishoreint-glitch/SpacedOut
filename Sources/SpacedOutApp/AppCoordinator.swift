@@ -300,6 +300,7 @@ final class AppCoordinator {
 
     func deleteReminder(id: UUID) {
         engine.deleteReminder(id: id)
+        deferredAlertReminderIDs.remove(id)
         notifications.clearDelivered(for: id)
         statusBarController?.refreshStatusTitle()
         refreshAlertPresentation()
@@ -314,7 +315,8 @@ final class AppCoordinator {
             case .startTwoMinutes:
                 guard currentAlertItem?.id == id,
                       currentAlertItem?.hasFirstStep == true,
-                      currentAlertItem?.startState(at: Date()) == .notStarted else { return }
+                      currentAlertItem?.startState(at: Date()) == .notStarted,
+                      engine.quietStartQueue.isEmpty else { return }
             case .snooze:
                 guard currentAlertItem?.id == id
                     || engine.triggeredQueue.contains(where: { $0.id == id }) else { return }
@@ -333,6 +335,7 @@ final class AppCoordinator {
         switch action {
         case .complete:
             engine.completeReminder(id: id)
+            deferredAlertReminderIDs.remove(id)
             soundHaptics.performHaptic(.levelChange, enabled: engine.settings.hapticsEnabled)
         case .dismiss:
             engine.dismissReminder(id: id)

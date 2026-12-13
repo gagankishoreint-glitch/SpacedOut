@@ -7,6 +7,7 @@
   /* Typography */
   --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Fraunces", Georgia, serif;
 
   /* Radii (Mac squircle & bento proportions from Woday #2 & NewMinds #4) */
   --radius-xs: 8px;
@@ -19,7 +20,7 @@
   /* Spacing & Container */
   --container-max: 1320px;
   --gutter: clamp(20px, 4vw, 56px);
-  --section-py: clamp(64px, 8vw, 112px);
+  --section-py: clamp(96px, 12vw, 168px);
 
   /* Motion (Josh #3 color swap + Woday #2 bounce-free spring curve) */
   --swap-duration: 350ms;
@@ -29,7 +30,7 @@
 
 /* Dark Theme (Default — matches SpacedOut widget.png, alert.png & Theme.swift) */
 [data-theme="dark"] {
-  --bg-page: #0b1310;
+  --bg-page: #0a0f0d;
   --bg-sky-top: #091813;
   --bg-sky-bottom: #112921;
   --bg-surface: rgba(255, 255, 255, 0.055);
@@ -41,7 +42,7 @@
 
   --ink-primary: #edf9f2;
   --ink-secondary: #b3d1c2;
-  --ink-muted: #7fa191;
+  --ink-muted: #9ab5a7;
 
   --accent: #33d499;
   --accent-hover: #45e0a8;
@@ -60,7 +61,7 @@
 
   --shadow-card: 0 24px 60px -12px rgba(0, 0, 0, 0.55);
   --shadow-media: 0 20px 50px -10px rgba(0, 0, 0, 0.65);
-  --shadow-glow: 0 12px 32px rgba(51, 212, 153, 0.24);
+  --shadow-glow: 0 10px 24px rgba(51, 212, 153, 0.15);
 }
 
 /* Light Theme (Matches SpacedOut Theme.swift light mint glass) */

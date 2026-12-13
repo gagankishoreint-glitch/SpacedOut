@@ -13,7 +13,6 @@
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(80% 60% at 75% 15%, var(--accent-soft), transparent 65%),
     linear-gradient(180deg, var(--bg-sky-top) 0%, var(--bg-sky-bottom) 62%, var(--bg-page) 100%);
   transition: background var(--swap-duration) var(--swap-ease);
 }
@@ -77,7 +76,7 @@
 
 /* Hero Split (Asymmetric #4 + Mac Showcase #2) */
 .hero {
-  padding-block: clamp(44px, 6vw, 84px) clamp(56px, 7vw, 92px);
+  padding-block: clamp(64px, 8vw, 112px) clamp(88px, 10vw, 136px);
 }
 
 .hero-grid {
@@ -146,7 +145,7 @@
 .facts-strip {
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
-  padding-block: 26px;
+  padding-block: 36px;
 }
 
 .facts-grid {
@@ -174,6 +173,10 @@
 /* Open Editorial Sections */
 .section-open {
   padding-block: var(--section-py);
+}
+
+#faq {
+  padding-block: clamp(112px, 14vw, 192px);
 }
 
 #help-start,
@@ -235,7 +238,7 @@
 
 .bento-card:hover {
   transform: translateY(-3px);
-  border-color: var(--accent-border);
+  border-color: var(--border-hairline);
 }
 
 /* Footer */

@@ -604,6 +604,7 @@ struct FloatingWidgetView: View {
                                 .controlSize(.small)
                                 .tint(SpacedTheme.accent(item.accent, scheme: scheme))
                                 .disabled(!coordinator.engine.quietStartQueue.isEmpty)
+                                .help("Finish the current quiet start first")
 
                                 Button("Complete") {
                                     coordinator.resolveAlert(id: item.id, action: .complete)
