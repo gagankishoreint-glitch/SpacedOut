@@ -565,68 +565,74 @@ struct FloatingWidgetView: View {
 
     private func triggeredRemindersSection(_ list: [ReminderItem], scheme: ColorScheme) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Label("Overdue", systemImage: "bell.badge.fill")
+            Label("Still open", systemImage: "circle.dashed")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
 
             ForEach(list) { item in
                 TimelineView(.periodic(from: .now, by: timerRefreshInterval)) { context in
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.isHelpStartEnabled ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
+                                Text(item.hasFirstStep ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(SpacedTheme.inkPrimary(for: scheme))
                                     .lineLimit(1)
-                                if item.isHelpStartEnabled {
+                                if item.hasFirstStep {
                                     Text("For \(item.displayTitle) · \(item.formattedRemaining(at: context.date)) overdue")
                                         .font(.system(size: 10, weight: .medium))
                                         .monospacedDigit()
-                                        .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                                        .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
                                         .lineLimit(1)
                                 } else {
                                     Text("\(item.formattedRemaining(at: context.date)) overdue")
                                         .font(.system(size: 10, weight: .medium))
                                         .monospacedDigit()
-                                        .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                                        .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
                                 }
                             }
 
                             Spacer(minLength: 4)
                         }
 
-                        if item.isHelpStartEnabled {
-                            HStack(spacing: 5) {
+                        if item.hasFirstStep {
+                            HStack(spacing: 7) {
                                 Button("Start 2 min") {
                                     coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .controlSize(.small)
-                                .tint(SpacedTheme.accent(.mint, scheme: scheme))
+                                .tint(SpacedTheme.accent(item.accent, scheme: scheme))
+                                .disabled(!coordinator.engine.quietStartQueue.isEmpty)
 
-                                Spacer(minLength: 2)
-
-                                Button("Later") {
-                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-
-                                Button("Already done") {
+                                Button("Complete") {
                                     coordinator.resolveAlert(id: item.id, action: .complete)
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
+
+                                Button("Later") {
+                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
                             }
                         } else {
                             HStack {
-                                Spacer()
                                 Button("Complete") {
                                     coordinator.resolveAlert(id: item.id, action: .complete)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .controlSize(.small)
                                 .tint(SpacedTheme.accent(.mint, scheme: scheme))
+
+                                Button("Later") {
+                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
                             }
                         }
                     }
@@ -642,7 +648,7 @@ struct FloatingWidgetView: View {
         .padding(9)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(SpacedTheme.overdueCoral(for: scheme).opacity(0.08))
+                .fill(SpacedTheme.inkMuted(for: scheme).opacity(0.055))
         )
     }
 
@@ -665,6 +671,7 @@ struct FloatingWidgetView: View {
             },
             onPreparePopover: { coordinator.ensureActivePanelKey() },
             onComplete: { coordinator.resolveAlert(id: item.id, action: .complete) },
+            onSnooze: { coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300)) },
             onDelete: { coordinator.deleteReminder(id: item.id) }
         )
     }

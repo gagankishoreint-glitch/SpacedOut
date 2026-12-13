@@ -9,6 +9,7 @@ struct ReminderRowView: View {
     var onEdit: (String?, Int?, Date?, AccentPreset?, String?, String?) -> Void
     var onPreparePopover: () -> Void
     var onComplete: () -> Void
+    var onSnooze: () -> Void
     var onDelete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -24,7 +25,9 @@ struct ReminderRowView: View {
             let now = context.date
             let remaining = item.remainingSeconds(at: now)
             let progress = item.progressFraction(at: now)
-            let isHelpStarted = item.helpStartChosenAt != nil
+            let startState = item.startState(at: now)
+            let isHelpStarted = startState != .notStarted
+            let isQuietCountdown = startState == .quietCountdown
             let isUrgent = item.status == .active && !isHelpStarted && remaining <= 30
             let isPaused = item.status == .paused
 
@@ -37,11 +40,18 @@ struct ReminderRowView: View {
             VStack(spacing: 8) {
                 HStack(spacing: 11) {
                     if isHelpStarted {
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(SpacedTheme.accent(item.accent, scheme: colorScheme))
-                            .frame(width: 28, height: 28)
-                            .help("Two-minute start timer")
+                        ZStack {
+                            Circle().stroke(SpacedTheme.inkMuted(for: colorScheme).opacity(0.18), lineWidth: 2.5)
+                            Circle()
+                                .trim(from: 0, to: progress)
+                                .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(isQuietCountdown ? 0.55 : 0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            Image(systemName: isQuietCountdown ? "play.fill" : "checkmark")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                        }
+                        .frame(width: 28, height: 28)
+                        .help(isQuietCountdown ? "Quiet two-minute start" : "In progress")
                     } else {
                         Button(action: onTogglePause) {
                             ZStack {
@@ -85,16 +95,10 @@ struct ReminderRowView: View {
                                     .foregroundStyle(SpacedTheme.inkPrimary(for: colorScheme))
                                     .lineLimit(1)
 
-                                if item.snoozeCount > 0 {
-                                    Text("+\(item.snoozeCount)")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(SpacedTheme.urgencyAmber(for: colorScheme))
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 1)
-                                        .background(
-                                            Capsule()
-                                                .fill(SpacedTheme.urgencyAmber(for: colorScheme).opacity(0.14))
-                                        )
+                                if item.snoozeCount >= 2 {
+                                    Text("Snoozed \(item.snoozeCount)×")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                                 }
                             }
                             .contentShape(Rectangle())
@@ -114,8 +118,8 @@ struct ReminderRowView: View {
                                 Text("Paused")
                                     .foregroundStyle(SpacedTheme.urgencyAmber(for: colorScheme))
                             } else if isHelpStarted {
-                                Text(remaining <= 0 ? "In progress" : "Help me start")
-                                    .foregroundStyle(SpacedTheme.accent(item.accent, scheme: colorScheme))
+                                Text(isQuietCountdown ? "In progress soon" : "In progress")
+                                    .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                             } else {
                                 Text("Ends \(item.formattedTargetDate(relativeTo: now))")
                                     .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
@@ -151,6 +155,22 @@ struct ReminderRowView: View {
                         )
                 }
 
+                if isQuietCountdown {
+                    HStack {
+                        Text("A small start is enough for now.")
+                            .font(.system(size: 10, weight: .regular))
+                            .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                        Spacer()
+                        Button("Later", action: onSnooze)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                        Button("Already done", action: onComplete)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+
                 if isHovered || showEditPopover {
                     HStack(spacing: 5) {
                         QuickAdjustPill(label: "-1m", glassOpacity: glassOpacity) { onAdjust(-60) }
@@ -163,7 +183,7 @@ struct ReminderRowView: View {
                             onPreparePopover()
                             showEditPopover = true
                         } label: {
-                            Label(item.snoozeCount >= 2 ? "Adjust plan" : "Edit", systemImage: "pencil")
+                            Label(item.snoozeCount >= 2 || isHelpStarted ? "Adjust plan" : "Edit", systemImage: "pencil")
                                 .font(.system(size: 10.5, weight: .medium))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -181,12 +201,12 @@ struct ReminderRowView: View {
                         }
                         .buttonStyle(.plain)
                         .contentShape(Capsule())
-                        .help(item.snoozeCount >= 2
+                        .help(item.snoozeCount >= 2 || isHelpStarted
                             ? "Adjust the reminder plan"
                             : "Edit reminder title, duration, or calendar time")
 
                         Button(action: onComplete) {
-                            Label("Done", systemImage: "checkmark")
+                            Label("Complete", systemImage: "checkmark")
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(SpacedTheme.accent(.mint, scheme: colorScheme))
                                 .padding(.horizontal, 8)
@@ -288,7 +308,7 @@ private struct ReminderEditPopover: View {
     @State private var initialAccent: AccentPreset
     @State private var firstStep: String
     @State private var privateReason: String
-    @State private var helpStartExpanded: Bool
+    @State private var privateReasonExpanded = false
     @State private var scheduleError: String?
 
     init(
@@ -316,7 +336,6 @@ private struct ReminderEditPopover: View {
         _initialAccent = State(initialValue: item.accent)
         _firstStep = State(initialValue: item.firstStep ?? "")
         _privateReason = State(initialValue: item.privateReason ?? "")
-        _helpStartExpanded = State(initialValue: item.isHelpStartEnabled || item.privateReason != nil)
     }
 
     var body: some View {
@@ -380,15 +399,20 @@ private struct ReminderEditPopover: View {
                 }
             }
 
-            DisclosureGroup("Help me start", isExpanded: $helpStartExpanded) {
-                VStack(alignment: .leading, spacing: 8) {
-                    TextField("First step", text: $firstStep)
-                        .textFieldStyle(.roundedBorder)
+            TextField("First step (shown when due)", text: $firstStep)
+                .textFieldStyle(.roundedBorder)
 
+            Text("Optional · write one small action, such as “open the laptop”.")
+                .font(.system(size: 10.5))
+                .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
+                .fixedSize(horizontal: false, vertical: true)
+
+            DisclosureGroup("Private reason (not shared)", isExpanded: $privateReasonExpanded) {
+                VStack(alignment: .leading, spacing: 8) {
                     TextField("Why does this matter, or who does it help?", text: $privateReason)
                         .textFieldStyle(.roundedBorder)
 
-                    Text("Optional and private to this Mac. It is never shown in alerts or synced.")
+                    Text("Stored on this Mac. Shown only in the full-screen alert; never in banners or Apple sync.")
                         .font(.system(size: 10.5))
                         .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
                         .fixedSize(horizontal: false, vertical: true)

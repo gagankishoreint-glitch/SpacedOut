@@ -302,6 +302,7 @@ final class TimerEngineTests: XCTestCase {
             120,
             accuracy: 0.01
         )
+        XCTAssertEqual(engine.activeOrPausedReminders.first?.startState(at: clock.now), .quietCountdown)
         XCTAssertTrue(engine.history.isEmpty)
         XCTAssertEqual(engine.activityLog.filter { $0.kind == .startChosen }.count, 1)
 
@@ -310,10 +311,49 @@ final class TimerEngineTests: XCTestCase {
 
         XCTAssertTrue(restartedEngine.triggeredQueue.isEmpty)
         XCTAssertEqual(restartedEngine.activeOrPausedReminders.first?.remainingSeconds(at: clock.now) ?? -1, 0)
+        XCTAssertEqual(restartedEngine.activeOrPausedReminders.first?.startState(at: clock.now), .inProgress)
         XCTAssertEqual(restartedEngine.activeOrPausedReminders.first?.firstStep, "Open the proposal draft")
         XCTAssertEqual(restartedEngine.activityLog.filter { $0.kind == .startChosen }.count, 1)
         XCTAssertTrue(restartedEngine.evaluateDueReminders().isEmpty)
         XCTAssertTrue(restartedEngine.history.isEmpty)
+    }
+
+    func testQuietStartSerializesDueRemindersAndSnoozeReturnsToNotStarted() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let first = engine.createReminder(title: "Write proposal", durationSeconds: 60)
+        clock.advance(by: 1)
+        let second = engine.createReminder(title: "Send invoice", durationSeconds: 60)
+        engine.updateReminder(id: first.id, firstStep: "Open the proposal draft")
+        engine.updateReminder(id: second.id, firstStep: "Open the invoice")
+
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [first.id, second.id])
+
+        XCTAssertTrue(engine.startHelpTimer(id: first.id))
+        XCTAssertEqual(engine.quietStartQueue.map(\.id), [first.id])
+        XCTAssertFalse(engine.startHelpTimer(id: second.id))
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [second.id])
+
+        engine.snoozeReminder(id: first.id, addedSeconds: 300)
+        XCTAssertEqual(engine.quietStartQueue, [])
+        XCTAssertEqual(engine.reminders.first(where: { $0.id == first.id })?.startState(at: clock.now), .notStarted)
+        XCTAssertEqual(engine.reminders.first(where: { $0.id == first.id })?.snoozeCount, 1)
+    }
+
+    func testReminderWithoutFirstStepKeepsCompleteOnlyPath() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let reminder = engine.createReminder(title: "Check the oven", durationSeconds: 30)
+
+        clock.advance(by: 31)
+        _ = engine.evaluateDueReminders()
+
+        XCTAssertFalse(reminder.hasFirstStep)
+        XCTAssertFalse(engine.startHelpTimer(id: reminder.id))
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [reminder.id])
+        XCTAssertEqual(engine.history, [])
     }
 
     func testTwoWayExternalSyncUpdateCompletionAndMissingCopySafety() async throws {

@@ -8,6 +8,12 @@ public enum ReminderStatus: String, Codable, Sendable, CaseIterable {
     case dismissed
 }
 
+public enum ReminderStartState: String, Equatable, Sendable {
+    case notStarted
+    case quietCountdown
+    case inProgress
+}
+
 public enum AccentPreset: String, Codable, Sendable, CaseIterable, Identifiable {
     case mint
     case sky
@@ -128,8 +134,13 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         externalReminderID != nil || externalCalendarEventID != nil
     }
 
-    public var isHelpStartEnabled: Bool {
+    public var hasFirstStep: Bool {
         firstStep != nil
+    }
+
+    public func startState(at now: Date) -> ReminderStartState {
+        guard let helpStartChosenAt else { return .notStarted }
+        return now.timeIntervalSince(helpStartChosenAt) < 120 ? .quietCountdown : .inProgress
     }
 
     public func helpStartRemainingSeconds(at now: Date) -> TimeInterval? {

@@ -18,10 +18,10 @@ Press **⌥ Space** to show or hide the widget. Type `Short Break 4m` for a coun
 
 Manage Apple Reminders and Calendar sync in **Settings → Sync & System**.
 
-**[Help me start (Beta 3)](docs/BETA_TESTING.md):** Choose **Edit → Help me start** to give a reminder a first step. When it’s due, **Start 2 min** begins a quiet timer without marking the task complete. This beta is prepared for local testing and has not been published as a GitHub release.
+**Start with one small action:** Every reminder can include an optional first step in **Edit**. When it’s due, **Start 2 min** begins a quiet countdown without marking the task complete. A private reason can appear in the full-screen alert, but stays off notification banners and Apple sync. See the [1.0.3 release notes](docs/RELEASE_NOTES_1.0.3.md) and [test checklist](docs/BETA_TESTING.md).
 
 ## Build from source
 
-With Xcode 15.3 or later installed, run `make run` from the repository root to build and launch the app. Use `make dmg` to create a disk image. The beta's testing guide explains its shared local data and how to build the test image.
+With Xcode 15.3 or later installed, run `make run` from the repository root to build and launch the app. Use `make dmg` to create a disk image. The [test checklist](docs/BETA_TESTING.md) covers shared local data and the 1.0.3 reminder flow.
 
 [MIT License](LICENSE)

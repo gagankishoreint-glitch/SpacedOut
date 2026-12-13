@@ -90,6 +90,8 @@ final class PersistenceTests: XCTestCase {
         XCTAssertNil(decoded.reminders.first?.firstStep)
         XCTAssertNil(decoded.reminders.first?.privateReason)
         XCTAssertNil(decoded.reminders.first?.helpStartChosenAt)
+        XCTAssertEqual(decoded.reminders.first?.startState(at: Date()), .notStarted)
+        XCTAssertFalse(decoded.reminders.first?.hasFirstStep ?? true)
         XCTAssertEqual(decoded.history, [])
         XCTAssertEqual(decoded.activityLog, [])
         XCTAssertEqual(decoded.pendingSyncDeletions, [])

@@ -1,6 +1,4 @@
-BETA_VERSION ?= 1.0.2-beta.3
-
-.PHONY: test build app dmg beta run xcode clean
+.PHONY: test build app dmg run xcode clean
 
 test:
 	swift test
@@ -15,10 +13,6 @@ app:
 dmg:
 	chmod +x scripts/build-app.sh scripts/build-dmg.sh
 	./scripts/build-dmg.sh release
-
-beta:
-	chmod +x scripts/build-app.sh scripts/build-dmg.sh
-	./scripts/build-dmg.sh release "SpacedOut-$(BETA_VERSION).dmg"
 
 run: app
 	@APP_PATH="$$(pwd -P)/dist/SpacedOut.app"; \

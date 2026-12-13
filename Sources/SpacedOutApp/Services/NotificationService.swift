@@ -89,7 +89,7 @@ final class NotificationService {
         let center = UNUserNotificationCenter.current()
 
         let content = UNMutableNotificationContent()
-        if reminder.isHelpStartEnabled {
+        if reminder.hasFirstStep {
             content.title = reminder.firstStep ?? reminder.displayTitle
             content.subtitle = reminder.displayTitle
             content.body = "Start with this small step."

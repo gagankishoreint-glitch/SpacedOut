@@ -38,6 +38,7 @@ final class AppCoordinator {
     private var scheduledRepeatInterval: TimeInterval?
     private var nextLastSeenWriteAt: Date?
     private var nextSyncRetryAt: Date?
+    private var deferredAlertReminderIDs: Set<UUID> = []
     private var wakeObserver: NSObjectProtocol?
     private var didStart = false
     private var hasCompletedInitialAppleReconciliation = false
@@ -310,9 +311,13 @@ final class AppCoordinator {
             switch action {
             case .complete:
                 break
-            case .startTwoMinutes, .snooze:
+            case .startTwoMinutes:
                 guard currentAlertItem?.id == id,
-                      currentAlertItem?.isHelpStartEnabled == true else { return }
+                      currentAlertItem?.hasFirstStep == true,
+                      currentAlertItem?.startState(at: Date()) == .notStarted else { return }
+            case .snooze:
+                guard currentAlertItem?.id == id
+                    || engine.triggeredQueue.contains(where: { $0.id == id }) else { return }
             case .dismiss:
                 return
             }
@@ -341,8 +346,14 @@ final class AppCoordinator {
         if clearDeliveredNotification {
             notifications.clearDelivered(for: id)
         }
+        if case .startTwoMinutes = action {
+            // Keep due reminders behind the active quiet-start countdown.
+        } else {
+            deferredAlertReminderIDs.remove(id)
+        }
         statusBarController?.refreshStatusTitle()
         refreshAlertPresentation()
+        presentNextDeferredAlertCue()
     }
 
     private func handleNotificationAction(reminderID: UUID, actionID: String) {
@@ -380,7 +391,7 @@ final class AppCoordinator {
     }
 
     func primaryAlertAction(for item: ReminderItem) -> AlertResolutionAction {
-        item.isHelpStartEnabled ? .startTwoMinutes : .complete
+        item.hasFirstStep && item.startState(at: Date()) == .notStarted ? .startTwoMinutes : .complete
     }
 
     func previewFullScreenAlert() {
@@ -664,17 +675,22 @@ final class AppCoordinator {
     }
 
     var currentAlertItem: ReminderItem? {
-        testPreviewReminder ?? engine.triggeredQueue.first
+        testPreviewReminder ?? engine.quietStartQueue.first ?? engine.triggeredQueue.first
     }
 
     var activeAlertQueueCount: Int {
         if testPreviewReminder != nil { return 1 }
-        return engine.triggeredQueue.count
+        return engine.quietStartQueue.count + engine.triggeredQueue.count
     }
 
     private func handleTick() {
         let now = Date()
+        let previousAlertID = currentAlertItem?.id
         _ = evaluateTimersNow()
+        presentNextDeferredAlertCue()
+        if previousAlertID != currentAlertItem?.id {
+            refreshAlertPresentation()
+        }
         if let nextLastSeenWriteAt, now >= nextLastSeenWriteAt {
             engine.touchLastSeen()
             self.nextLastSeenWriteAt = now.addingTimeInterval(300)
@@ -712,8 +728,9 @@ final class AppCoordinator {
             nextSyncRetryAt = now.addingTimeInterval(60)
         }
 
-        let needsStatusCountdown = engine.settings.displayMode != .widgetOnly
-            && (engine.earliestActiveReminder != nil || !engine.triggeredQueue.isEmpty)
+        let needsStatusCountdown = (engine.settings.displayMode != .widgetOnly && engine.earliestActiveReminder != nil)
+            || !engine.triggeredQueue.isEmpty
+            || !engine.quietStartQueue.isEmpty
         let repeatInterval: TimeInterval? = needsStatusCountdown ? 1 : nil
         let nextFireDate: Date?
         if let repeatInterval {
@@ -805,6 +822,18 @@ final class AppCoordinator {
     }
 
     private func handleTriggeredBatch(_ triggered: [ReminderItem]) {
+        if !engine.quietStartQueue.isEmpty {
+            deferredAlertReminderIDs.formUnion(triggered.map(\.id))
+            let shouldUseFullScreen = engine.settings.notificationStyle != .bannerOnly
+                && !engine.settings.presentationSafeMode
+            if !shouldUseFullScreen,
+               engine.settings.displayMode != .menuBarOnly,
+               !engine.settings.presentationSafeMode {
+                showFloatingWidget(focusInput: false)
+            }
+            return
+        }
+
         soundHaptics.playChime(engine.settings.soundPreset, enabled: engine.settings.soundEnabled)
         soundHaptics.performHaptic(.levelChange, enabled: engine.settings.hapticsEnabled)
 
@@ -821,6 +850,15 @@ final class AppCoordinator {
                 showFloatingWidget(focusInput: false)
             }
         }
+    }
+
+    private func presentNextDeferredAlertCue() {
+        guard engine.quietStartQueue.isEmpty else { return }
+        let triggeredIDs = Set(engine.triggeredQueue.map(\.id))
+        deferredAlertReminderIDs.formIntersection(triggeredIDs)
+        guard let next = engine.triggeredQueue.first,
+              deferredAlertReminderIDs.remove(next.id) != nil else { return }
+        handleTriggeredBatch([next])
     }
 
     var isFullScreenAlertActive: Bool {

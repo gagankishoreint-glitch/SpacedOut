@@ -123,6 +123,12 @@ public final class TimerEngine {
             .sorted { $0.targetDate < $1.targetDate }
     }
 
+    public var quietStartQueue: [ReminderItem] {
+        reminders
+            .filter { $0.status == .active && $0.startState(at: clock.now) == .quietCountdown }
+            .sorted { ($0.helpStartChosenAt ?? .distantFuture) < ($1.helpStartChosenAt ?? .distantFuture) }
+    }
+
     public var earliestActiveReminder: ReminderItem? {
         reminders
             .filter { $0.status == .active && $0.helpStartChosenAt == nil }
@@ -558,7 +564,8 @@ public final class TimerEngine {
     public func startHelpTimer(id: UUID) -> Bool {
         guard let idx = reminders.firstIndex(where: { $0.id == id }),
               reminders[idx].status == .triggered,
-              reminders[idx].isHelpStartEnabled else {
+              reminders[idx].hasFirstStep,
+              quietStartQueue.isEmpty else {
             return false
         }
 

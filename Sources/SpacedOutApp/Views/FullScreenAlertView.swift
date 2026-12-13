@@ -19,8 +19,18 @@ struct FullScreenAlertView: View {
     }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            alertContent(now: context.date)
+        }
+    }
+
+    @ViewBuilder
+    private func alertContent(now: Date) -> some View {
+        let item = coordinator.currentAlertItem
+        let startState = item?.startState(at: now) ?? .notStarted
+        let isQuietCountdown = startState == .quietCountdown
         let scheme = effectiveColorScheme
-        let accent = SpacedTheme.accent(.mint, scheme: scheme)
+        let accent = SpacedTheme.accent(item?.accent ?? .mint, scheme: scheme)
         let inkPrimary = SpacedTheme.inkPrimary(for: scheme)
         let inkSecondary = SpacedTheme.inkSecondary(for: scheme)
         let inkMuted = SpacedTheme.inkMuted(for: scheme)
@@ -33,11 +43,11 @@ struct FullScreenAlertView: View {
             )
 
             (scheme == .dark
-                ? Color(red: 0.03, green: 0.08, blue: 0.06).opacity(0.68)
-                : Color(red: 0.88, green: 0.98, blue: 0.92).opacity(0.62))
+                ? Color(red: 0.03, green: 0.08, blue: 0.06).opacity(isQuietCountdown ? 0.42 : 0.68)
+                : Color(red: 0.88, green: 0.98, blue: 0.92).opacity(isQuietCountdown ? 0.42 : 0.62))
                 .ignoresSafeArea()
 
-            if let item = coordinator.currentAlertItem {
+            if let item {
                 VStack(spacing: 28) {
                     Spacer()
 
@@ -68,7 +78,7 @@ struct FullScreenAlertView: View {
                         Text(
                             coordinator.testPreviewReminder != nil
                                 ? "ALERT PREVIEW"
-                                : (item.isHelpStartEnabled ? "HELP ME START" : "TIME'S UP")
+                                : (isQuietCountdown ? "QUIET START" : (item.hasFirstStep ? "HELP ME START" : "TIME'S UP"))
                         )
                             .font(.system(size: 12, weight: .bold))
                             .tracking(1.8)
@@ -85,13 +95,52 @@ struct FullScreenAlertView: View {
                         }
                     }
 
-                    Text(item.isHelpStartEnabled ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
+                    Text(item.hasFirstStep ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
                         .font(.system(size: 42, weight: .semibold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(inkPrimary)
                         .frame(maxWidth: 680)
 
-                    if item.isHelpStartEnabled {
+                    if let privateReason = item.privateReason {
+                        Text(privateReason)
+                            .font(.system(size: 16, weight: .regular).italic())
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(inkSecondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: 640)
+                    }
+
+                    if item.snoozeCount >= 2 {
+                        Text("Snoozed \(item.snoozeCount)×")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(inkMuted)
+                    }
+
+                    if isQuietCountdown {
+                        VStack(spacing: 8) {
+                            let remaining = item.helpStartRemainingSeconds(at: now) ?? 0
+                            ZStack {
+                                Circle()
+                                    .stroke(accent.opacity(0.14), lineWidth: 3)
+                                Circle()
+                                    .trim(from: 0, to: 1 - remaining / 120)
+                                    .stroke(accent.opacity(0.55), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                Circle()
+                                    .stroke(accent.opacity(pulseExpanded ? 0.06 : 0.16), lineWidth: 1)
+                                    .scaleEffect(pulseExpanded ? 1.2 : 0.94)
+                                Text("2m")
+                                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                                    .foregroundStyle(inkMuted)
+                            }
+                            .frame(width: 64, height: 64)
+
+                            Text("In progress soon · \(ReminderItem.formatDuration(Int(ceil(remaining)))) left")
+                                .font(.system(size: 13, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(inkMuted)
+                        }
+                    } else if item.hasFirstStep {
                         VStack(spacing: 5) {
                             Text("For \(item.displayTitle)")
                                 .font(.system(size: 15, weight: .medium))
@@ -124,7 +173,20 @@ struct FullScreenAlertView: View {
                     }
 
                     VStack(spacing: 14) {
-                        if item.isHelpStartEnabled {
+                        if isQuietCountdown {
+                            HStack(spacing: 12) {
+                                Button("Later") {
+                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
+                                }
+                                .buttonStyle(.bordered)
+
+                                Button("Already done") {
+                                    coordinator.resolveAlert(id: item.id, action: .complete)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(accent.opacity(0.8))
+                            }
+                        } else if item.hasFirstStep {
                             Button {
                                 coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
                             } label: {
@@ -142,18 +204,11 @@ struct FullScreenAlertView: View {
                             .buttonStyle(.plain)
                             .contentShape(Capsule())
 
-                            HStack(spacing: 14) {
-                                Button("Later") {
-                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
-                                }
-                                .buttonStyle(.bordered)
-
-                                Button("Already done") {
-                                    coordinator.resolveAlert(id: item.id, action: .complete)
-                                }
-                                .buttonStyle(.bordered)
+                            Button("Already done") {
+                                coordinator.resolveAlert(id: item.id, action: .complete)
                             }
-                            .tint(inkSecondary)
+                            .buttonStyle(.bordered)
+
                         } else {
                             Button {
                                 coordinator.resolveAlert(id: item.id, action: .complete)
@@ -172,13 +227,31 @@ struct FullScreenAlertView: View {
                             .buttonStyle(.plain)
                             .contentShape(Capsule())
                         }
+
+                        if !isQuietCountdown {
+                            HStack(spacing: 8) {
+                                ForEach([60, 300, 600, 900], id: \.self) { seconds in
+                                    Button("+\(seconds / 60)m") {
+                                        coordinator.resolveAlert(id: item.id, action: .snooze(seconds: seconds))
+                                    }
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(inkMuted)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(SpacedTheme.chipSurface(for: scheme).opacity(0.65)))
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
                     }
                     .padding(.top, 6)
 
                     Spacer()
 
                     if isPrimaryDisplay {
-                        Text(item.isHelpStartEnabled ? "Space / Return to Start 2 min" : "Space / Return to Complete")
+                        Text(isQuietCountdown
+                            ? "Space / Return to Already done"
+                            : (item.hasFirstStep ? "Space / Return to Start 2 min" : "Space / Return to Complete"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(inkMuted)
                             .padding(.bottom, 26)
