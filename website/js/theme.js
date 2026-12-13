@@ -48,7 +48,7 @@ export class ThemeController {
     } catch {
       // Ignore storage errors
     }
-    return "dark";
+    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   }
 
   #syncButton(theme) {

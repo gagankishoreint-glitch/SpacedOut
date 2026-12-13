@@ -1,4 +1,4 @@
-# SpacedOut 1.0.2 Beta 1 testing
+# SpacedOut 1.0.2 Beta 3 testing
 
 ## Build the local test image
 
@@ -7,10 +7,10 @@ From the repository root on macOS 14 or later:
 ```bash
 make test
 make beta
-open dist/SpacedOut-1.0.2-beta.1.dmg
+open dist/SpacedOut-1.0.2-beta.3.dmg
 ```
 
-`make beta` runs the test suite, builds the release app, and creates the ad-hoc-signed disk image at `dist/SpacedOut-1.0.2-beta.1.dmg`. The image is for local testing and has not been uploaded to GitHub or notarised by Apple.
+`make test` runs the test suite. `make beta` builds the release app and creates the ad-hoc-signed disk image at `dist/SpacedOut-1.0.2-beta.3.dmg`. This image is prepared for local testing; it has not been uploaded to GitHub or notarised by Apple.
 
 Open the disk image, drag `SpacedOut.app` to Applications, then launch it. If macOS blocks the first launch, use Finder's **Open** command from the app's context menu and confirm the warning.
 
@@ -46,12 +46,12 @@ This beta configures Help me start in the existing reminder editor. It does not 
 Nothing is published by `make beta`. After the beta changes are committed and pushed, create and push the prerelease tag, then upload the DMG:
 
 ```bash
-git tag -a v1.0.2-beta.1 -m "SpacedOut 1.0.2 Beta 1"
-git push origin v1.0.2-beta.1
-gh release create v1.0.2-beta.1 \
-  dist/SpacedOut-1.0.2-beta.1.dmg \
+git tag -a v1.0.2-beta.3 -m "SpacedOut 1.0.2 Beta 3"
+git push origin v1.0.2-beta.3
+gh release create v1.0.2-beta.3 \
+  dist/SpacedOut-1.0.2-beta.3.dmg \
   --repo gagankishoreint-glitch/SpacedOut \
-  --title "SpacedOut 1.0.2 Beta 1" \
+  --title "SpacedOut 1.0.2 Beta 3" \
   --prerelease \
-  --notes-file docs/RELEASE_NOTES_1.0.2-beta.1.md
+  --notes-file docs/RELEASE_NOTES_1.0.2-beta.3.md
 ```

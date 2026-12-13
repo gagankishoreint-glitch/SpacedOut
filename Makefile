@@ -1,4 +1,4 @@
-BETA_VERSION ?= 1.0.2-beta.1
+BETA_VERSION ?= 1.0.2-beta.3
 
 .PHONY: test build app dmg beta run xcode clean
 

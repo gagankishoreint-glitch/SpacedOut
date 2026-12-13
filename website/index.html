@@ -14,13 +14,17 @@
 
   <script>
     (function () {
+      var saved = null;
       try {
-        var saved = localStorage.getItem("spacedout-theme");
-        if (saved === "light" || saved === "dark") {
-          document.documentElement.setAttribute("data-theme", saved);
-          document.documentElement.style.colorScheme = saved;
-        }
-      } catch (e) {}
+        saved = localStorage.getItem("spacedout-theme");
+      } catch (e) {
+        // Use the system preference when storage is unavailable.
+      }
+      var theme = saved === "light" || saved === "dark"
+        ? saved
+        : (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      document.documentElement.setAttribute("data-theme", theme);
+      document.documentElement.style.colorScheme = theme;
     })();
   </script>
 
@@ -107,7 +111,7 @@
             </div>
 
             <p class="hero-install-note reveal" data-delay="320">
-              <span>Ad-hoc signed DMG · Open via <strong>Privacy &amp; Security → Open Anyway</strong> if prompted.</span>
+              <span>Not notarized by Apple. <a href="https://github.com/gagankishoreint-glitch/SpacedOut">SpacedOut is open source</a>; if you trust the download, choose <strong>Open Anyway</strong> in Privacy &amp; Security.</span>
             </p>
           </div>
 
@@ -146,7 +150,7 @@
       <div class="container">
         <div class="split-grid split-grid--center">
           <div class="reveal">
-            <p class="eyebrow">Desktop Controls &amp; Glass</p>
+            <p class="eyebrow">A widget that fits your desktop</p>
             <h2 class="h2-section">Designed to stay out of your way, until it shouldn't.</h2>
             <div class="media-frame media-frame--bare media-frame--dial" style="max-width: 380px; margin-top: 28px;">
               <img src="assets/images/dial-dark.png" alt="SpacedOut floating widget with expanded rotary dial in dark mode" class="theme-img theme-img--dark" width="816" height="902" loading="lazy" />
@@ -289,20 +293,20 @@
       </div>
     </section>
 
-    <!-- Inset Beta Card: v1.0.2 Beta 1 -->
+    <!-- Inset Beta Card: v1.0.2 Beta 3 -->
     <section id="beta" class="section-open" style="padding-top: 0;">
       <div class="container">
         <div class="inset-card inset-card--alt reveal">
           <div class="split-grid">
             <div>
-              <p class="eyebrow">Preview · v1.0.2 Beta 1</p>
+              <p class="eyebrow">Local preview · v1.0.2 Beta 3</p>
               <h2 class="h2-section">Help me start, for tasks that feel heavy.</h2>
               <p class="body-copy" style="margin-top: 18px;">
-                Published as a prerelease (tag <code>v1.0.1-beta.1</code>), Beta 1 adds an optional <strong>Help me start</strong> workflow when starting and finishing mean different things, plus an actionable <strong>Overdue</strong> section in the widget.
+                Beta 3 adds an optional first step for reminders that are hard to begin. Starting the two-minute timer records that you chose to start; it never marks the reminder complete automatically. This build is prepared for local testing and is not published as a GitHub release.
               </p>
               <div class="hero-actions" style="margin-top: 24px;">
-                <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1-beta.1" class="btn btn-secondary" target="_blank" rel="noopener">
-                  View v1.0.2 Beta 1 on GitHub ↗
+                <a href="https://github.com/gagankishoreint-glitch/SpacedOut/blob/main/docs/BETA_TESTING.md" class="btn btn-secondary" target="_blank" rel="noopener">
+                  Read the beta testing guide ↗
                 </a>
               </div>
             </div>
@@ -341,7 +345,7 @@
               <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <div class="faq-panel" id="faq-1" role="region" aria-labelledby="faq-q-1" hidden>
-              SpacedOut releases use ad-hoc signing and are not Apple-notarized. Open <code>SpacedOut.dmg</code>, drag SpacedOut to Applications, and if macOS blocks the first launch, open <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.
+              SpacedOut releases are not notarized by Apple, so Gatekeeper may ask before opening the app. The source is public if you want to inspect or build it yourself. If you trust the download, open <code>SpacedOut.dmg</code>, move the app to Applications, then choose <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> if macOS blocks the first launch.
             </div>
           </div>
 
@@ -405,7 +409,7 @@
 
         <div class="footer-links" style="align-items: center;">
           <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1" class="link-underlined" target="_blank" rel="noopener">v1.0.1 Stable</a>
-          <a href="https://github.com/gagankishoreint-glitch/SpacedOut/releases/tag/v1.0.1-beta.1" class="link-underlined" target="_blank" rel="noopener">v1.0.2 Beta 1</a>
+          <a href="https://github.com/gagankishoreint-glitch/SpacedOut/blob/main/docs/BETA_TESTING.md" class="link-underlined" target="_blank" rel="noopener">v1.0.2 Beta 3 testing guide</a>
           <a href="https://github.com/gagankishoreint-glitch/SpacedOut/blob/v1.0.1/LICENSE" class="link-underlined" target="_blank" rel="noopener">MIT License</a>
         </div>
 
