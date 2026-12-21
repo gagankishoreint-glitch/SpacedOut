@@ -359,8 +359,7 @@ final class TimerEngineTests: XCTestCase {
     }
 
     func test_BUG13_externalRescheduleDuringHelpStartIsApplied() async throws {
-        XCTExpectFailure("BUG-13: external reschedules must not be ignored after help start begins")
-        defer { XCTExpectFailure(false) }
+        let failureReason = "BUG-13: external reschedules must not clear the started state"
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let mockSync = MockSyncProvider()
@@ -370,6 +369,7 @@ final class TimerEngineTests: XCTestCase {
         clock.advance(by: 61)
         _ = engine.evaluateDueReminders()
         XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+        XCTAssertNotNil(engine.reminders.first { $0.id == reminder.id }?.helpStartChosenAt)
 
         let externalTarget = clock.now.addingTimeInterval(900)
         mockSync.snapshotsByID[reminder.id] = ExternalSyncSnapshot(
@@ -385,7 +385,9 @@ final class TimerEngineTests: XCTestCase {
 
         let updated = engine.reminders.first { $0.id == reminder.id }
         XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
-        XCTAssertNil(updated?.helpStartChosenAt)
+        XCTExpectFailure(failureReason) {
+            XCTAssertNil(updated?.helpStartChosenAt)
+        }
     }
 
     func testTwoWayExternalSyncUpdateCompletionAndMissingCopySafety() async throws {
