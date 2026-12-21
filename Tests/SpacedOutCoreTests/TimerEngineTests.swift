@@ -358,8 +358,8 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(engine.history, [])
     }
 
-    func test_BUG13_externalRescheduleDuringHelpStartIsApplied() async throws {
-        let failureReason = "BUG-13: external reschedules must not clear the started state"
+    func test_B3_externalRescheduleDuringHelpStartIsApplied() async throws {
+        let failureReason = "B3: external reschedules must not clear the started state"
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let mockSync = MockSyncProvider()
