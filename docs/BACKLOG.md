@@ -19,7 +19,8 @@
 - **Phase:** 1
 
 ### B4 — Pause/resume during quiet start can re-alert
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert`
+- **[VERIFY]** Confirm the user-facing UI can reach this pause/resume sequence during help-start.
 - **Finding:** Pausing during quiet-start/in-progress may persist an incorrect remaining duration; resuming can cause an alert to re-trigger almost immediately.
 - **Phase:** 1
 
@@ -39,12 +40,12 @@
 - **Phase:** 2
 
 ### B8 — ISO date parser does not validate round-trip dates
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B8_invalidISODateDoesNotRollIntoFollowingMonth`
 - **Finding:** ISO date parsing may accept invalid calendar dates by allowing date-component rollover (for example, February 30).
 - **Phase:** 1
 
 ### B9 — Duration clamp does not clamp target date
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B9_farFutureISODateClampsScheduledTarget`
 - **Finding:** Parsed duration is capped at 365 days, but the corresponding target date is not consistently capped.
 - **Phase:** 1
 
@@ -80,7 +81,8 @@
 ## Product and operational issues
 
 ### S1 — “Elapsed Minutes” does not measure focus time
-- **Status:** open
+- **Status:** confirmed, test exists: `test_S1_elapsedMinutesExcludeScheduledWaitingTime`
+- **Metric assumption to confirm in Phase 3:** The regression assumes the replacement metric measures active focus/engagement time and excludes scheduled waiting. Completing at the due instant therefore contributes zero focus minutes. The current `dailyStats(for:calendar:).totalElapsedMinutes` reports 60 minutes in that scenario.
 - **Finding:** The current value measures time from reminder creation to completion, including time before a scheduled reminder becomes due. Planned replacement metrics are defined in Phase 3.
 - **Phase:** 0 regression test; Phase 3 replacement
 
