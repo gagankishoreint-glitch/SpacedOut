@@ -360,6 +360,7 @@ final class TimerEngineTests: XCTestCase {
 
     func test_BUG13_externalRescheduleDuringHelpStartIsApplied() async throws {
         XCTExpectFailure("BUG-13: external reschedules must not be ignored after help start begins")
+        defer { XCTExpectFailure(false) }
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let mockSync = MockSyncProvider()
