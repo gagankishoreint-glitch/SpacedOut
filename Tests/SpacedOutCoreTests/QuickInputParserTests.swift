@@ -464,4 +464,30 @@ final class QuickInputParserTests: XCTestCase {
         XCTAssertTrue(parsed.matchedExplicitTime)
         XCTAssertNil(parsed.previewNotice)
     }
+
+    func test_D2_bareNumbersNeverBecomeClockTimesButExplicitFormsDo() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let fallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
+
+        for input in ["tomorrow 9", "tomorrow 12", "tomorrow 15"] {
+            let parsed = QuickInputParser.parse(input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, input, "title for: \\(input)")
+            XCTAssertEqual(parsed.target, .duration(seconds: fallback), "target for: \\(input)")
+            XCTAssertFalse(parsed.matchedExplicitTime, "explicit time for: \\(input)")
+        }
+
+        for input in ["tomorrow 9:00", "tomorrow 9am"] {
+            let parsed = QuickInputParser.parse(input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, "")
+            XCTAssertEqual(
+                parsed.target,
+                .clockTime(
+                    targetDate: makeDate(year: 2026, month: 11, day: 22, hour: 9, minute: 0),
+                    secondsFromNow: 23 * 3600
+                ),
+                "target for: \\(input)"
+            )
+            XCTAssertTrue(parsed.matchedExplicitTime, "explicit time for: \\(input)")
+        }
+    }
 }

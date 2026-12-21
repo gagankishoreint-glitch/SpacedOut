@@ -69,6 +69,7 @@
 - **Decision:** A bare number is never a clock time. When it is the entire input, it is a duration in minutes (existing behavior, 0 < n <= 1440). Otherwise it is title text.
 - **Clock-time forms:** Only colon forms and explicit am/pm forms are clock times. Do not interpret bare 13–23 as 24-hour times.
 - **Compatibility:** Keep the existing behavior for “at 9”; do not silently change it.
+- **Phase 1 verification:** Whole-input numbers in the accepted range remain minute durations; bare numbers in other inputs are not clock times and remain part of the title. Only colon and explicit am/pm forms are recognized as clock times. No bare 13–23 interpretation is added.
 
 ### D3 — Dates more than 365 days ahead
 - **Decision:** The parser treats dates more than 365 days ahead as unreadable and uses the fallback duration.
