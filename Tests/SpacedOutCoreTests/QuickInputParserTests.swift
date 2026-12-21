@@ -90,8 +90,8 @@ final class QuickInputParserTests: XCTestCase {
     // This desired-behavior regression test intentionally coexists with
     // testInvalidCalendarDateDoesNotFallThroughToClockTime, which records the
     // current buggy behavior. Update that existing test in Phase 1 when B1 is fixed.
-    func test_BUG11_slashDateParsesAsDayFirst() {
-        XCTExpectFailure("BUG-11: day-first slash dates should parse as calendar dates") {
+    func test_B1_slashDateParsesAsDayFirst() {
+        XCTExpectFailure("B1: day-first slash dates should parse as calendar dates") {
             let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
             let parsed = QuickInputParser.parse(
                 "25/11 09:00 pay rent",
