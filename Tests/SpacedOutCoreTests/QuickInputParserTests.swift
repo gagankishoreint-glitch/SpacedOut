@@ -123,7 +123,6 @@ final class QuickInputParserTests: XCTestCase {
             XCTAssertNotEqual(parsed.effectiveDurationSeconds, parserDefaultFallback)
             XCTAssertEqual(parsed.title, "dentist")
             XCTAssertTrue(parsed.matchedExplicitTime)
-        }
     }
     func test_B8_invalidISODateDoesNotRollIntoFollowingMonth() {
         let now = makeDate(year: 2026, month: 1, day: 10, hour: 10, minute: 0)

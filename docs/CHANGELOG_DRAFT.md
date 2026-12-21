@@ -14,3 +14,4 @@
 - Added D2 regression coverage proving bare hours remain title text while colon and AM/PM forms continue to parse as clock times.
 - Preserved the original B2 assertion lines byte-for-byte while removing only the expected-failure wrapper.
 - Restored the complete original B2 assertion statements verbatim, including continuation-line indentation; only the XCTExpectFailure wrapper is removed.
+- Removed the final wrapper-closing line from the B2 expected-failure test while retaining all four original assertion statements byte-for-byte.
