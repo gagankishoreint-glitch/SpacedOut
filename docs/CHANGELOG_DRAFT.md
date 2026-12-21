@@ -13,3 +13,4 @@
 - Aligned bare-`today` test expectations with its parsed empty title after the relative date token is consumed; fallback duration and preview notice remain asserted.
 - Added D2 regression coverage proving bare hours remain title text while colon and AM/PM forms continue to parse as clock times.
 - Preserved the original B2 assertion lines byte-for-byte while removing only the expected-failure wrapper.
+- Restored the complete original B2 assertion statements verbatim, including continuation-line indentation; only the XCTExpectFailure wrapper is removed.
