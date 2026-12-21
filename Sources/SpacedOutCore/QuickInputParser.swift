@@ -146,10 +146,27 @@ public enum QuickInputParser {
 
         let slashPattern = #"(?:^|\s)(?:on\s+)?(\d{1,2})/(\d{1,2})\s+"# + timeClause + #"(?=\s|$)"#
         if let match = firstRegexMatch(slashPattern, in: input),
-           let m = intGroup(1, match, input), let d = intGroup(2, match, input),
-           (1...12).contains(m), (1...31).contains(d),
+           let first = intGroup(1, match, input), let second = intGroup(2, match, input),
+           (1...31).contains(first), (1...31).contains(second),
+           !(first > 12 && second > 12),
            let (hour, minute) = parseTimeGroups(hourIdx: 3, minIdx: 4, merIdx: 5, match: match, input: input) {
-            if let date = resolveUpcomingMonthDay(month: m, day: d, hour: hour, minute: minute, now: now, calendar: calendar) {
+            let month: Int
+            let day: Int
+            if first > 12 {
+                day = first
+                month = second
+            } else if second > 12 {
+                month = first
+                day = second
+            } else if isDayFirstLocale(locale) {
+                day = first
+                month = second
+            } else {
+                month = first
+                day = second
+            }
+
+            if let date = resolveUpcomingMonthDay(month: month, day: day, hour: hour, minute: minute, now: now, calendar: calendar) {
                 return buildDateMatch(input: input, match: match, targetDate: date, now: now)
             }
         }
@@ -233,6 +250,15 @@ public enum QuickInputParser {
         }
 
         return nil
+    }
+
+    private static func isDayFirstLocale(_ locale: Locale) -> Bool {
+        let format = DateFormatter.dateFormat(fromTemplate: "Md", options: 0, locale: locale) ?? ""
+        guard let dayIndex = format.firstIndex(of: "d"),
+              let monthIndex = format.firstIndex(of: "M") else {
+            return false
+        }
+        return dayIndex < monthIndex
     }
 
     private static func resolveUpcomingMonthDay(

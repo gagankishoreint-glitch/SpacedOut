@@ -87,29 +87,24 @@ final class QuickInputParserTests: XCTestCase {
         XCTAssertFalse(parsed.matchedExplicitTime)
     }
 
-    // This desired-behavior regression test intentionally coexists with
-    // testInvalidCalendarDateDoesNotFallThroughToClockTime, which records the
-    // current buggy behavior. Update that existing test in Phase 1 when B1 is fixed.
     func test_B1_slashDateParsesAsDayFirst() {
-        XCTExpectFailure("B1: day-first slash dates should parse as calendar dates") {
-            let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
-            let parsed = QuickInputParser.parse(
-                "25/11 09:00 pay rent",
-                now: now,
-                fallbackDurationSeconds: 600,
-                calendar: fixedCalendar
-            )
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let parsed = QuickInputParser.parse(
+            "25/11 09:00 pay rent",
+            now: now,
+            fallbackDurationSeconds: 600,
+            calendar: fixedCalendar
+        )
 
-            XCTAssertEqual(parsed.title, "pay rent")
-            XCTAssertEqual(
-                parsed.target,
-                .clockTime(
-                    targetDate: makeDate(year: 2026, month: 11, day: 25, hour: 9, minute: 0),
-                    secondsFromNow: 342_000
-                )
+        XCTAssertEqual(parsed.title, "pay rent")
+        XCTAssertEqual(
+            parsed.target,
+            .clockTime(
+                targetDate: makeDate(year: 2026, month: 11, day: 25, hour: 9, minute: 0),
+                secondsFromNow: 342_000
             )
-            XCTAssertTrue(parsed.matchedExplicitTime)
-        }
+        )
+        XCTAssertTrue(parsed.matchedExplicitTime)
     }
 
     func test_B2_bareTomorrowSchedulesAtNineAM() {
@@ -239,4 +234,96 @@ final class QuickInputParserTests: XCTestCase {
             .clockTime(targetDate: makeDate(year: 2026, month: 12, day: 1, hour: 14, minute: 0), secondsFromNow: 10 * 86400 + 4 * 3600)
         )
     }
+    func testSlashDateAmbiguousOrderFollowsExplicitLocale() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let cases: [(identifier: String, year: Int, month: Int, day: Int)] = [
+            ("en_US", 2026, 12, 1),
+            ("en_GB", 2027, 1, 12),
+            ("en_IN", 2027, 1, 12),
+            ("ja_JP", 2026, 12, 1),
+            ("de_DE", 2027, 1, 12)
+        ]
+
+        for testCase in cases {
+            let parsed = QuickInputParser.parse(
+                "12/01 14:00 task",
+                now: now,
+                fallbackDurationSeconds: 600,
+                calendar: fixedCalendar,
+                locale: Locale(identifier: testCase.identifier)
+            )
+
+            XCTAssertEqual(parsed.title, "task", testCase.identifier)
+            guard case .clockTime(let targetDate, _) = parsed.target else {
+                XCTFail("Expected a calendar target for \\(testCase.identifier)")
+                continue
+            }
+            XCTAssertEqual(
+                targetDate,
+                makeDate(year: testCase.year, month: testCase.month, day: testCase.day, hour: 14, minute: 0),
+                testCase.identifier
+            )
+        }
+    }
+
+    func testSlashDateUnambiguousOrdersOverrideLocale() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        for identifier in ["en_US", "en_GB"] {
+            let locale = Locale(identifier: identifier)
+            for input in ["25/11 14:00 task", "11/25 14:00 task"] {
+                let parsed = QuickInputParser.parse(
+                    input,
+                    now: now,
+                    fallbackDurationSeconds: 600,
+                    calendar: fixedCalendar,
+                    locale: locale
+                )
+                XCTAssertEqual(parsed.title, "task", "\\(identifier): \\(input)")
+                guard case .clockTime(let targetDate, _) = parsed.target else {
+                    XCTFail("Expected a calendar target for \\(identifier): \\(input)")
+                    continue
+                }
+                XCTAssertEqual(
+                    targetDate,
+                    makeDate(year: 2026, month: 11, day: 25, hour: 14, minute: 0),
+                    "\\(identifier): \\(input)"
+                )
+            }
+        }
+    }
+
+    func testSlashDateWithBothNumbersOverTwelveIsUnreadable() {
+        let now = makeDate(hour: 10, minute: 0)
+        for identifier in ["en_US", "en_GB"] {
+            let input = "13/13 09:00 task"
+            let parsed = QuickInputParser.parse(
+                input,
+                now: now,
+                fallbackDurationSeconds: 600,
+                calendar: fixedCalendar,
+                locale: Locale(identifier: identifier)
+            )
+            XCTAssertEqual(parsed.title, input, identifier)
+            XCTAssertEqual(parsed.target, .duration(seconds: 600), identifier)
+            XCTAssertFalse(parsed.matchedExplicitTime, identifier)
+        }
+    }
+
+    func testSlashDateWithInvalidDayDoesNotRollIntoAnotherMonth() {
+        let now = makeDate(hour: 10, minute: 0)
+        for identifier in ["en_US", "en_GB"] {
+            let input = "31/11 09:00 task"
+            let parsed = QuickInputParser.parse(
+                input,
+                now: now,
+                fallbackDurationSeconds: 600,
+                calendar: fixedCalendar,
+                locale: Locale(identifier: identifier)
+            )
+            XCTAssertEqual(parsed.title, input, identifier)
+            XCTAssertEqual(parsed.target, .duration(seconds: 600), identifier)
+            XCTAssertFalse(parsed.matchedExplicitTime, identifier)
+        }
+    }
+
 }
