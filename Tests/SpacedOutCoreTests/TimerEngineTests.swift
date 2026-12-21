@@ -371,6 +371,32 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(engine.history, [])
     }
 
+    func test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let reminder = engine.createReminder(title: "Draft outline", durationSeconds: 60)
+        engine.updateReminder(id: reminder.id, firstStep: "Open the document")
+
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+
+        clock.advance(by: 10)
+        engine.togglePause(id: reminder.id)
+        XCTAssertEqual(engine.reminders.first { $0.id == reminder.id }?.status, .paused)
+
+        clock.advance(by: 5)
+        engine.togglePause(id: reminder.id)
+        XCTAssertEqual(engine.reminders.first { $0.id == reminder.id }?.status, .active)
+
+        clock.advance(by: 3)
+        let dueAlerts = engine.evaluateDueReminders()
+
+        XCTExpectFailure("B4: resuming during help-start should preserve the quiet countdown without immediately firing a due alert") {
+            XCTAssertTrue(dueAlerts.isEmpty)
+        }
+    }
+
     func test_B3_externalRescheduleDuringHelpStartIsApplied() async throws {
         let failureReason = "B3: external reschedule during help-start must clear it so the new time alerts"
         let clock = MutableTestClock()
