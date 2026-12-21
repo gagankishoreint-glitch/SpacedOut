@@ -9,10 +9,24 @@ permissions:
   contents: read
 
 jobs:
-  probe:
-    name: Verify macOS runner availability
-    runs-on: macos-14
+  control-linux:
+    name: Verify Actions scheduling (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 5
+    steps:
+      - name: Report runner
+        run: |
+          echo alive
+          uname -a
+
+  probe:
+    name: Verify macOS runner availability (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-14, macos-15, macos-latest]
     steps:
       - name: Report toolchain
         run: |
