@@ -226,7 +226,8 @@ final class AppCoordinator {
     func createQuickReminder(from rawInput: String) -> ReminderItem {
         let item = engine.createFromQuickInput(
             rawInput,
-            fallbackDurationSeconds: selectedDialMinutes * 60
+            fallbackDurationSeconds: selectedDialMinutes * 60,
+            locale: .autoupdatingCurrent
         )
         soundHaptics.performHaptic(.alignment, enabled: engine.settings.hapticsEnabled)
         statusBarController?.refreshStatusTitle()

@@ -435,7 +435,8 @@ struct FloatingWidgetView: View {
                 let parsed = QuickInputParser.parse(
                     trimmed,
                     now: Date(),
-                    fallbackDurationSeconds: coordinator.selectedDialMinutes * 60
+                    fallbackDurationSeconds: coordinator.selectedDialMinutes * 60,
+                    locale: .autoupdatingCurrent
                 )
                 HStack(spacing: 6) {
                     Image(systemName: parsed.matchedExplicitTime ? "sparkles" : "timer")

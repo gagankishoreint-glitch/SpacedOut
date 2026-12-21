@@ -92,7 +92,8 @@ public enum QuickInputParser {
         _ raw: String,
         now: Date = Date(),
         fallbackDurationSeconds: Int = 15 * 60,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        locale: Locale = Locale(identifier: "en_US")
     ) -> ParsedReminderInput {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
