@@ -112,6 +112,26 @@ final class QuickInputParserTests: XCTestCase {
         }
     }
 
+    func test_B2_bareTomorrowSchedulesAtNineAM() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let parsed = QuickInputParser.parse("dentist tomorrow", now: now, calendar: fixedCalendar)
+        let expectedDate = makeDate(year: 2026, month: 11, day: 22, hour: 9, minute: 0)
+
+        // Read the parser's configured default fallback through its public parse result;
+        // do not duplicate the 15-minute default in this regression test.
+        let parserDefaultFallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
+
+        XCTExpectFailure("B2: a bare relative date should schedule the reminder for 09:00 tomorrow") {
+            XCTAssertEqual(
+                parsed.target,
+                .clockTime(targetDate: expectedDate, secondsFromNow: 23 * 3600)
+            )
+            XCTAssertNotEqual(parsed.effectiveDurationSeconds, parserDefaultFallback)
+            XCTAssertEqual(parsed.title, "dentist")
+            XCTAssertTrue(parsed.matchedExplicitTime)
+        }
+    }
+
     func testNearDeadlineClockTimeUsesShortDelayAndHugeDurationFallsBackSafely() {
         let now = makeDate(hour: 10, minute: 0)
         let near = QuickInputParser.parse("at 10:00", now: now, calendar: fixedCalendar)
