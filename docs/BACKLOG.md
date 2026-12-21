@@ -3,18 +3,18 @@
 ## Correctness bugs
 
 ### B1 — Locale-sensitive slash dates
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B1_slashDateParsesAsDayFirst`
 - **Finding:** Slash-date parsing assumes month/day order, so day-first dates can be rejected or misinterpreted.
 - **Fallback-duration clarification:** The parser default is **15 minutes** (`fallbackDurationSeconds: Int = 15 * 60`). The existing invalid-date test explicitly overrides this with 600 seconds (10 minutes), so its assertion does not establish the application default. Any audit reference to the default as 10 minutes is incorrect.
 - **Phase:** 1
 
 ### B2 — Bare relative dates fall back to a short duration
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B2_bareTomorrowSchedulesAtNineAM`
 - **Finding:** Inputs such as bare “today” or “tomorrow” are treated as date-like without a time and can fall back to the default 15-minute duration. Planned behavior is 09:00 on the stated day.
 - **Phase:** 1
 
 ### B3 — External reschedule ignored during help start
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B3_externalRescheduleDuringHelpStartIsApplied`
 - **Finding:** An external reschedule during quiet-start/in-progress can be ignored while `helpStartChosenAt` remains set.
 - **Phase:** 1
 
@@ -57,6 +57,25 @@
 - **Status:** open
 - **Finding:** `snoozeReminder` does not verify the reminder's current status before applying snooze behavior.
 - **Phase:** 1
+
+## Parser decisions needed for Phase 1
+
+### D1 — Bare “today” after the 09:00 default has passed
+- **Status:** decision needed (Phase 1)
+- **Question:** If the user enters a bare “today” after 09:00, the default target time is already in the past. What should the preview and scheduling behavior be?
+- **Options:**
+  - **A (recommended):** Flag “09:00 has passed” in the preview and use the default fallback duration.
+  - **B:** Roll the target to 09:00 tomorrow.
+  - **C:** Fire immediately.
+- **Decision:** Awaiting owner decision. Do not implement in Phase 0.
+
+### D2 — Bare numeric hour in “tomorrow 9”
+- **Status:** decision needed (Phase 1)
+- **Question:** How should “tomorrow 9” be interpreted when the number has no am/pm marker or colon?
+- **Options:**
+  - **A:** Treat it as 09:00.
+  - **B:** Flag it as unreadable and use the default fallback duration.
+- **Decision:** Awaiting owner decision. Do not implement in Phase 0.
 
 ## Product and operational issues
 
