@@ -7,3 +7,5 @@
 - Recorded the D2 bare-number rule and BUG-104 test time-zone dependency in the backlog.
 - Bare `today` and `tomorrow` at the start or end of quick input now schedule at 09:00, while ambiguous trailing fragments remain title text.
 - Logged BUG-105 for locale-dependent core date display formatting; no locale formatting behavior changed in this commit.
+- Corrected relative-word matching so the start/end rule recognizes whitespace boundaries without treating literal backslash sequences as separators.
+- Updated the B2 characterization rows for `today`, `tomorrow`, and `tmrw` to the newly implemented scheduling behavior.

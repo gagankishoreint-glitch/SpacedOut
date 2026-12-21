@@ -257,7 +257,7 @@ public enum QuickInputParser {
 
 
     private static func extractBareRelativeDate(from input: String, now: Date, calendar: Calendar) -> ParsedReminderInput? {
-        let pattern = #"(?i)^(today|tomorrow|tmrw)(?:\\s+(.+))?$|^(.+?)\\s+(today|tomorrow|tmrw)$"#
+        let pattern = #"(?i)^(today|tomorrow|tmrw)(?:\s+(.+))?$|^(.+?)\s+(today|tomorrow|tmrw)$"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         let range = NSRange(input.startIndex..<input.endIndex, in: input)
         guard let match = regex.firstMatch(in: input, range: range) else { return nil }
@@ -287,8 +287,8 @@ public enum QuickInputParser {
 
     private static func hasDanglingRelativeDateFragment(_ remainder: String) -> Bool {
         guard !remainder.isEmpty else { return false }
-        let edgeFragment = #"(?:\\d+|at\\s+\\d+(?::\\d{2})?(?:\\s*(?:am|pm))?|morning|afternoon|evening|night|tonight)"#
-        let pattern = #"(?i)^(?:"# + edgeFragment + #")(?:\\b|$)|(?:^|\\s)(?:"# + edgeFragment + #")$"#
+        let edgeFragment = #"(?:\d+|at\s+\d+(?::\d{2})?(?:\s*(?:am|pm))?|morning|afternoon|evening|night|tonight)"#
+        let pattern = #"(?i)^(?:"# + edgeFragment + #")(?:\b|$)|(?:^|\s)(?:"# + edgeFragment + #")$"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
         let range = NSRange(remainder.startIndex..<remainder.endIndex, in: remainder)
         return regex.firstMatch(in: remainder, range: range) != nil
