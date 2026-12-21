@@ -167,11 +167,12 @@ public final class TimerEngine {
     public func createFromQuickInput(
         _ rawInput: String,
         fallbackDurationSeconds: Int? = nil,
-        accent: AccentPreset = .mint
+        accent: AccentPreset = .mint,
+        locale: Locale = Locale(identifier: "en_US")
     ) -> ReminderItem {
         let now = clock.now
         let fallback = fallbackDurationSeconds ?? (settings.defaultDurationMinutes * 60)
-        let parsed = QuickInputParser.parse(rawInput, now: now, fallbackDurationSeconds: fallback)
+        let parsed = QuickInputParser.parse(rawInput, now: now, fallbackDurationSeconds: fallback, locale: locale)
 
         switch parsed.target {
         case .duration(let seconds):
