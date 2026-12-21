@@ -105,7 +105,7 @@ public enum QuickInputParser {
             return ParsedReminderInput(title: "", target: .duration(seconds: seconds), matchedExplicitTime: false)
         }
 
-        if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar) {
+        if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar, locale: locale) {
             return calendarMatch
         }
         if containsExplicitCalendarDate(trimmed) {
@@ -129,7 +129,7 @@ public enum QuickInputParser {
         )
     }
 
-    private static func extractCalendarDateTime(from input: String, now: Date, calendar: Calendar) -> ParsedReminderInput? {
+    private static func extractCalendarDateTime(from input: String, now: Date, calendar: Calendar, locale: Locale) -> ParsedReminderInput? {
         let timeClause = #"(?:(?:at)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"#
 
         // 1. ISO / numeric date + time: "2026-11-25 14:30" or "11/25 at 4:30pm"
