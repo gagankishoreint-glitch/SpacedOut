@@ -359,33 +359,32 @@ final class TimerEngineTests: XCTestCase {
     }
 
     func test_BUG13_externalRescheduleDuringHelpStartIsApplied() async throws {
-        XCTExpectFailure("BUG-13: external reschedules must not be ignored after help start begins") {
-            let clock = MutableTestClock()
-            let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
-            let mockSync = MockSyncProvider()
-            engine.attachSyncProvider(mockSync)
-            let reminder = engine.createReminder(title: "Prepare report", durationSeconds: 60)
-            engine.updateReminder(id: reminder.id, firstStep: "Open the report")
-            clock.advance(by: 61)
-            _ = engine.evaluateDueReminders()
-            XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+        XCTExpectFailure("BUG-13: external reschedules must not be ignored after help start begins")
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let mockSync = MockSyncProvider()
+        engine.attachSyncProvider(mockSync)
+        let reminder = engine.createReminder(title: "Prepare report", durationSeconds: 60)
+        engine.updateReminder(id: reminder.id, firstStep: "Open the report")
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
 
-            let externalTarget = clock.now.addingTimeInterval(900)
-            mockSync.snapshotsByID[reminder.id] = ExternalSyncSnapshot(
-                reminderExists: true,
-                reminderCompleted: false,
-                reminderTitle: reminder.title,
-                reminderTargetDate: externalTarget,
-                calendarEventExists: true,
-                calendarTitle: reminder.title,
-                calendarTargetDate: externalTarget
-            )
-            await engine.reconcileAllFromSyncProvider()
+        let externalTarget = clock.now.addingTimeInterval(900)
+        mockSync.snapshotsByID[reminder.id] = ExternalSyncSnapshot(
+            reminderExists: true,
+            reminderCompleted: false,
+            reminderTitle: reminder.title,
+            reminderTargetDate: externalTarget,
+            calendarEventExists: true,
+            calendarTitle: reminder.title,
+            calendarTargetDate: externalTarget
+        )
+        await engine.reconcileAllFromSyncProvider()
 
-            let updated = engine.reminders.first { $0.id == reminder.id }
-            XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
-            XCTAssertNil(updated?.helpStartChosenAt)
-        }
+        let updated = engine.reminders.first { $0.id == reminder.id }
+        XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
+        XCTAssertNil(updated?.helpStartChosenAt)
     }
 
     func testTwoWayExternalSyncUpdateCompletionAndMissingCopySafety() async throws {
