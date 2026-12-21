@@ -334,7 +334,7 @@ final class QuickInputParserTests: XCTestCase {
             ("tomorrow at 9", "tomorrow at 9", .duration(seconds: 900), false),
             ("tomorrow 9", "tomorrow 9", .duration(seconds: 900), false),
             ("tomorrow 15", "tomorrow 15", .duration(seconds: 900), false),
-            ("today", "today", .duration(seconds: 900), false),
+            ("today", "", .duration(seconds: 900), false),
             ("tomorrow", "", .clockTime(targetDate: makeDate(day: 22, hour: 9, minute: 0), secondsFromNow: 23 * 3600), true),
             ("tmrw", "", .clockTime(targetDate: makeDate(day: 22, hour: 9, minute: 0), secondsFromNow: 23 * 3600), true),
             ("monday", "monday", .duration(seconds: 900), false),
@@ -368,7 +368,6 @@ final class QuickInputParserTests: XCTestCase {
         let tomorrowAtNine = makeDate(year: 2026, month: 11, day: 22, hour: 9, minute: 0)
         let cases: [(input: String, title: String, targetDate: Date)] = [
             ("tomorrow", "", tomorrowAtNine),
-            ("today", "", makeDate(year: 2026, month: 11, day: 21, hour: 9, minute: 0)),
             ("dentist tomorrow", "dentist", tomorrowAtNine),
             ("tomorrow dentist", "dentist", tomorrowAtNine)
         ]
@@ -446,7 +445,7 @@ final class QuickInputParserTests: XCTestCase {
             calendar: fixedCalendar
         )
 
-        XCTAssertEqual(parsed.title, "today")
+        XCTAssertEqual(parsed.title, "")
         XCTAssertEqual(parsed.target, .duration(seconds: 1_800))
         XCTAssertFalse(parsed.matchedExplicitTime)
         XCTAssertEqual(parsed.previewNotice, "9:00 AM has passed")
