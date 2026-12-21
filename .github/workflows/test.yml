@@ -2,7 +2,6 @@ name: Swift CI
 
 on:
   push:
-    branches: ["main", "phase-0-safety-net"]
   pull_request:
   workflow_dispatch:
 
@@ -10,19 +9,25 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
-    name: Build and test (macOS 14)
+  probe:
+    name: Verify macOS runner availability
     runs-on: macos-14
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
       - name: Report toolchain
         run: |
           sw_vers
           xcodebuild -version
           swift --version
+
+  build-test:
+    name: Build and test (macOS 14)
+    needs: probe
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
 
       - name: Build
         run: swift build
