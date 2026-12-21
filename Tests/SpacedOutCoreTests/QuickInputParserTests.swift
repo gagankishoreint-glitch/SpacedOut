@@ -87,6 +87,31 @@ final class QuickInputParserTests: XCTestCase {
         XCTAssertFalse(parsed.matchedExplicitTime)
     }
 
+    // This desired-behavior regression test intentionally coexists with
+    // testInvalidCalendarDateDoesNotFallThroughToClockTime, which records the
+    // current buggy behavior. Update that existing test in Phase 1 when B1 is fixed.
+    func test_BUG11_slashDateParsesAsDayFirst() {
+        XCTExpectFailure("BUG-11: day-first slash dates should parse as calendar dates") {
+            let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+            let parsed = QuickInputParser.parse(
+                "25/11 09:00 pay rent",
+                now: now,
+                fallbackDurationSeconds: 600,
+                calendar: fixedCalendar
+            )
+
+            XCTAssertEqual(parsed.title, "pay rent")
+            XCTAssertEqual(
+                parsed.target,
+                .clockTime(
+                    targetDate: makeDate(year: 2026, month: 11, day: 25, hour: 9, minute: 0),
+                    secondsFromNow: 342_000
+                )
+            )
+            XCTAssertTrue(parsed.matchedExplicitTime)
+        }
+    }
+
     func testNearDeadlineClockTimeUsesShortDelayAndHugeDurationFallsBackSafely() {
         let now = makeDate(hour: 10, minute: 0)
         let near = QuickInputParser.parse("at 10:00", now: now, calendar: fixedCalendar)
