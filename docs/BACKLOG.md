@@ -141,3 +141,9 @@
 - **Location:** `Tests/SpacedOutCoreTests/TimerEngineTests.swift` (`test_B9_farFutureISODateClampsScheduledTarget`)
 - **Finding:** The test produces 03:30 UTC on a UTC+05:30 machine but 09:00 on CI, showing that its result depends on the host time zone.
 - **Disposition:** When implementing B9, inject a fixed calendar and time zone into the test. Do not change production behavior for this issue.
+
+### BUG-105 — Core date formatters use the process locale
+- **Status:** open; minor; report-only
+- **Location:** `Sources/SpacedOutCore/QuickInputParser.swift` (`ParsedReminderInput.formatTarget`) and `Sources/SpacedOutCore/Models.swift` (`ReminderItem.formattedTargetDate`)
+- **Finding:** Both display-formatting paths use `Locale.current` for short time and localized month formatting. Their output can vary with the host's locale even when the calendar is injected.
+- **Disposition:** Do not change during B2. Pass an explicit locale through the parse-preview and date-display formatting path in the parse-preview step, with deterministic locale coverage.

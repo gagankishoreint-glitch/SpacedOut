@@ -108,6 +108,9 @@ public enum QuickInputParser {
         if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar, locale: locale) {
             return calendarMatch
         }
+        if let relativeMatch = extractBareRelativeDate(from: trimmed, now: now, calendar: calendar) {
+            return relativeMatch
+        }
         if containsExplicitCalendarDate(trimmed) {
             return ParsedReminderInput(
                 title: cleanTitle(trimmed),
@@ -250,6 +253,45 @@ public enum QuickInputParser {
         }
 
         return nil
+    }
+
+
+    private static func extractBareRelativeDate(from input: String, now: Date, calendar: Calendar) -> ParsedReminderInput? {
+        let pattern = #"(?i)^(today|tomorrow|tmrw)(?:\\s+(.+))?$|^(.+?)\\s+(today|tomorrow|tmrw)$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(input.startIndex..<input.endIndex, in: input)
+        guard let match = regex.firstMatch(in: input, range: range) else { return nil }
+
+        let keyword = stringGroup(1, match, input) ?? stringGroup(4, match, input)
+        guard let keyword else { return nil }
+        let remainder = stringGroup(2, match, input) ?? stringGroup(3, match, input) ?? ""
+        if hasDanglingRelativeDateFragment(remainder) {
+            return nil
+        }
+
+        let dayOffset = keyword.lowercased() == "today" ? 0 : 1
+        guard let baseDay = calendar.date(byAdding: .day, value: dayOffset, to: now) else { return nil }
+        var components = calendar.dateComponents([.year, .month, .day], from: baseDay)
+        components.hour = 9
+        components.minute = 0
+        components.second = 0
+        guard let targetDate = calendar.date(from: components) else { return nil }
+
+        let secondsFromNow = max(10, Int(targetDate.timeIntervalSince(now).rounded()))
+        return ParsedReminderInput(
+            title: cleanTitle(remainder),
+            target: .clockTime(targetDate: targetDate, secondsFromNow: secondsFromNow),
+            matchedExplicitTime: true
+        )
+    }
+
+    private static func hasDanglingRelativeDateFragment(_ remainder: String) -> Bool {
+        guard !remainder.isEmpty else { return false }
+        let edgeFragment = #"(?:\\d+|at\\s+\\d+(?::\\d{2})?(?:\\s*(?:am|pm))?|morning|afternoon|evening|night|tonight)"#
+        let pattern = #"(?i)^(?:"# + edgeFragment + #")(?:\\b|$)|(?:^|\\s)(?:"# + edgeFragment + #")$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        let range = NSRange(remainder.startIndex..<remainder.endIndex, in: remainder)
+        return regex.firstMatch(in: remainder, range: range) != nil
     }
 
     private static func isDayFirstLocale(_ locale: Locale) -> Bool {
