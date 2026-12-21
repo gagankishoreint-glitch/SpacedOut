@@ -89,7 +89,7 @@ final class TimerEngineTests: XCTestCase {
             targetDate: clock.now.addingTimeInterval(3600)
         )
         clock.advance(by: 3600)
-        XCTAssertEqual(engine.evaluateDueReminders().map(\\.id), [reminder.id])
+        XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [reminder.id])
         engine.completeReminder(id: reminder.id)
 
         // S1 target: TimerEngine.dailyStats(for:calendar:).totalElapsedMinutes.
