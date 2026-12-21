@@ -24,4 +24,23 @@ Manage Apple Reminders and Calendar sync in **Settings → Sync & System**.
 
 With Xcode 15.3 or later installed, run `make run` from the repository root to build and launch the app. Use `make dmg` to create a disk image. The [test checklist](docs/BETA_TESTING.md) covers shared local data and the 1.0.3 reminder flow.
 
+## Roadmap
+
+SpacedOut is being improved in phases. Each phase is merged only after tests pass in CI. Phases after Phase 1 are planned, and their order may change.
+
+| Phase | Focus | Status |
+|---|---|---|
+| 0 | Safety net: CI and regression tests for known bugs | Done |
+| 1 | Correctness: date parsing (slash dates by region, today/tomorrow, invalid dates), pause/resume, external reschedules | In progress |
+| 2 | Honest outcomes: record Skipped separately from Done, record how long it took to start, alert controls (Not now, Skip, quiet start, input guard) | Planned |
+| 3 | Honest stats and privacy: stats that measure starting rather than minutes, hide titles in logs and exports, clear wording about local plaintext storage | Planned |
+| Gate | Use the app for about 30 real alerts so later phases have real data | Planned |
+| 4 | Adaptive model (read-only): learns when you tend to start, shows it, changes nothing | Planned |
+| 5 | Adaptive actions: optional, with a master switch, a reason shown for each suggestion, a daily limit and a reset | Planned |
+| 6 | Trust defaults and distribution: permissions requested only when needed, quieter defaults for new installs, signed and notarized builds | Planned |
+
+Side workstream: a separate "SpacedOut Beta" build with its own data, so testing never touches the stable app.
+
+Progress and decisions are tracked in [docs/SPACEDOUT_PLAN.md](docs/SPACEDOUT_PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
+
 [MIT License](LICENSE)
