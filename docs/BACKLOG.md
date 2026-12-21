@@ -128,3 +128,10 @@
 - **Location:** `Sources/SpacedOutApp/Services/AppleRemindersService.swift`
 - **Finding:** `requestFullAccessToReminders()` and `requestFullAccessToEvents()` warn that sending the main-actor-isolated `EKEventStore` across actor boundaries risks data races.
 - **Note:** Harmless in the current Swift 5 language mode; these warnings would become errors under Swift 6 language mode. Log only; do not fix as part of Phase 0.
+
+### BUG-103 — Slash dates with an explicit year are unreadable
+- **Status:** open; feature gap, not part of Phase 1 implementation
+- **Severity:** minor
+- **Location:** `Sources/SpacedOutCore/QuickInputParser.swift`
+- **Finding:** Slash-date inputs that include an explicit year (for example, `25/11/2026 09:00`) are not supported by the current slash-date grammar and fall back to the reminder title plus fallback duration.
+- **Disposition:** Log only. Do not implement explicit-year slash-date parsing as part of B2 or Phase 1.
