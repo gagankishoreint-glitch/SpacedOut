@@ -359,7 +359,7 @@ final class TimerEngineTests: XCTestCase {
     }
 
     func test_B3_externalRescheduleDuringHelpStartIsApplied() async throws {
-        let failureReason = "B3: external reschedules must not clear the started state"
+        let failureReason = "B3: external reschedule during help-start must clear it so the new time alerts"
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let mockSync = MockSyncProvider()
@@ -387,6 +387,11 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
         XCTExpectFailure(failureReason) {
             XCTAssertNil(updated?.helpStartChosenAt)
+
+            // Verify the user-visible behavior: the externally rescheduled reminder alerts at its new due time.
+            clock.advance(by: externalTarget.timeIntervalSince(clock.now) + 1)
+            let dueReminders = engine.evaluateDueReminders()
+            XCTAssertTrue(dueReminders.contains { $0.id == reminder.id })
         }
     }
 
