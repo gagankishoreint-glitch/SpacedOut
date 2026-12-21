@@ -9,3 +9,4 @@
 - Logged BUG-105 for locale-dependent core date display formatting; no locale formatting behavior changed in this commit.
 - Corrected relative-word matching so the start/end rule recognizes whitespace boundaries without treating literal backslash sequences as separators.
 - Updated the B2 characterization rows for `today`, `tomorrow`, and `tmrw` to the newly implemented scheduling behavior.
+- Bare `today` after 09:00 now uses the configured fallback duration and displays a “9:00 AM has passed” preview notice.

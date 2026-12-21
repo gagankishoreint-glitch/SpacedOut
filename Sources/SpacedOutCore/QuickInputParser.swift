@@ -9,11 +9,18 @@ public struct ParsedReminderInput: Equatable, Sendable {
     public let title: String
     public let target: ParsedTarget
     public let matchedExplicitTime: Bool
+    public let previewNotice: String?
 
-    public init(title: String, target: ParsedTarget, matchedExplicitTime: Bool) {
+    public init(
+        title: String,
+        target: ParsedTarget,
+        matchedExplicitTime: Bool,
+        previewNotice: String? = nil
+    ) {
         self.title = title
         self.target = target
         self.matchedExplicitTime = matchedExplicitTime
+        self.previewNotice = previewNotice
     }
 
     public var effectiveDurationSeconds: Int {
@@ -24,6 +31,9 @@ public struct ParsedReminderInput: Equatable, Sendable {
     }
 
     public func previewBadge(at now: Date, calendar: Calendar = .current) -> String {
+        if let previewNotice, case .duration(let seconds) = target {
+            return "\(previewNotice) · \(Self.humanDuration(seconds))"
+        }
         switch target {
         case .duration(let seconds):
             let targetDate = now.addingTimeInterval(TimeInterval(seconds))
@@ -108,7 +118,12 @@ public enum QuickInputParser {
         if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar, locale: locale) {
             return calendarMatch
         }
-        if let relativeMatch = extractBareRelativeDate(from: trimmed, now: now, calendar: calendar) {
+        if let relativeMatch = extractBareRelativeDate(
+            from: trimmed,
+            now: now,
+            fallbackDurationSeconds: fallbackDurationSeconds,
+            calendar: calendar
+        ) {
             return relativeMatch
         }
         if containsExplicitCalendarDate(trimmed) {
@@ -256,7 +271,12 @@ public enum QuickInputParser {
     }
 
 
-    private static func extractBareRelativeDate(from input: String, now: Date, calendar: Calendar) -> ParsedReminderInput? {
+    private static func extractBareRelativeDate(
+        from input: String,
+        now: Date,
+        fallbackDurationSeconds: Int,
+        calendar: Calendar
+    ) -> ParsedReminderInput? {
         let pattern = #"(?i)^(today|tomorrow|tmrw)(?:\s+(.+))?$|^(.+?)\s+(today|tomorrow|tmrw)$"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         let range = NSRange(input.startIndex..<input.endIndex, in: input)
@@ -276,6 +296,15 @@ public enum QuickInputParser {
         components.minute = 0
         components.second = 0
         guard let targetDate = calendar.date(from: components) else { return nil }
+
+        if keyword.lowercased() == "today", now > targetDate {
+            return ParsedReminderInput(
+                title: cleanTitle(remainder),
+                target: .duration(seconds: max(10, fallbackDurationSeconds)),
+                matchedExplicitTime: false,
+                previewNotice: "9:00 AM has passed"
+            )
+        }
 
         let secondsFromNow = max(10, Int(targetDate.timeIntervalSince(now).rounded()))
         return ParsedReminderInput(

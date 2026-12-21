@@ -334,7 +334,7 @@ final class QuickInputParserTests: XCTestCase {
             ("tomorrow at 9", "tomorrow at 9", .duration(seconds: 900), false),
             ("tomorrow 9", "tomorrow 9", .duration(seconds: 900), false),
             ("tomorrow 15", "tomorrow 15", .duration(seconds: 900), false),
-            ("today", "", .clockTime(targetDate: makeDate(hour: 9, minute: 0), secondsFromNow: 10), true),
+            ("today", "today", .duration(seconds: 900), false),
             ("tomorrow", "", .clockTime(targetDate: makeDate(day: 22, hour: 9, minute: 0), secondsFromNow: 23 * 3600), true),
             ("tmrw", "", .clockTime(targetDate: makeDate(day: 22, hour: 9, minute: 0), secondsFromNow: 23 * 3600), true),
             ("monday", "monday", .duration(seconds: 900), false),
@@ -435,5 +435,34 @@ final class QuickInputParserTests: XCTestCase {
             .clockTime(targetDate: makeDate(year: 2026, month: 11, day: 22, hour: 14, minute: 0), secondsFromNow: 28 * 3600)
         )
         XCTAssertTrue(twoPM.matchedExplicitTime)
+    }
+
+    func test_D1_bareTodayAfterNineUsesFallbackAndShowsPreviewNotice() {
+        let afterNine = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let parsed = QuickInputParser.parse(
+            "today",
+            now: afterNine,
+            fallbackDurationSeconds: 1_800,
+            calendar: fixedCalendar
+        )
+
+        XCTAssertEqual(parsed.title, "today")
+        XCTAssertEqual(parsed.target, .duration(seconds: 1_800))
+        XCTAssertFalse(parsed.matchedExplicitTime)
+        XCTAssertEqual(parsed.previewNotice, "9:00 AM has passed")
+        XCTAssertEqual(parsed.previewBadge(at: afterNine, calendar: fixedCalendar), "9:00 AM has passed · 30m")
+    }
+
+    func test_D1_bareTodayBeforeNineStillSchedulesAtNine() {
+        let beforeNine = makeDate(year: 2026, month: 11, day: 21, hour: 8, minute: 30)
+        let parsed = QuickInputParser.parse("today", now: beforeNine, calendar: fixedCalendar)
+
+        XCTAssertEqual(parsed.title, "")
+        XCTAssertEqual(
+            parsed.target,
+            .clockTime(targetDate: makeDate(year: 2026, month: 11, day: 21, hour: 9, minute: 0), secondsFromNow: 1_800)
+        )
+        XCTAssertTrue(parsed.matchedExplicitTime)
+        XCTAssertNil(parsed.previewNotice)
     }
 }
