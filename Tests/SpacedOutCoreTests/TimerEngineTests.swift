@@ -64,6 +64,19 @@ private final class LoadFailingStore: StatePersisting, @unchecked Sendable {
 
 @MainActor
 final class TimerEngineTests: XCTestCase {
+    func test_B9_farFutureISODateClampsScheduledTarget() {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_700_000_000))
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let maximumTarget = clock.now.addingTimeInterval(365 * 86_400)
+
+        let reminder = engine.createFromQuickInput("9999-12-31 09:00 far future task")
+
+        XCTExpectFailure("B9: a far-future date should schedule no later than the 365-day limit") {
+            XCTAssertLessThanOrEqual(reminder.targetDate, maximumTarget)
+            XCTAssertEqual(reminder.durationSeconds, 365 * 86_400)
+        }
+    }
+
     func testZeroDriftAcrossSimulatedSleepWakeJump() {
         let clock = MutableTestClock()
         let store = InMemoryStateStore()
