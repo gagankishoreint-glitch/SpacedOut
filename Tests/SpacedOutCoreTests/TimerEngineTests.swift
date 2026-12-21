@@ -358,6 +358,43 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(engine.history, [])
     }
 
+    func test_B3_externalRescheduleDuringHelpStartIsApplied() async throws {
+        let failureReason = "B3: external reschedule during help-start must clear it so the new time alerts"
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let mockSync = MockSyncProvider()
+        engine.attachSyncProvider(mockSync)
+        let reminder = engine.createReminder(title: "Prepare report", durationSeconds: 60)
+        engine.updateReminder(id: reminder.id, firstStep: "Open the report")
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+        XCTAssertNotNil(engine.reminders.first { $0.id == reminder.id }?.helpStartChosenAt)
+
+        let externalTarget = clock.now.addingTimeInterval(900)
+        mockSync.snapshotsByID[reminder.id] = ExternalSyncSnapshot(
+            reminderExists: true,
+            reminderCompleted: false,
+            reminderTitle: reminder.title,
+            reminderTargetDate: externalTarget,
+            calendarEventExists: true,
+            calendarTitle: reminder.title,
+            calendarTargetDate: externalTarget
+        )
+        await engine.reconcileAllFromSyncProvider()
+
+        let updated = engine.reminders.first { $0.id == reminder.id }
+        XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
+        XCTExpectFailure(failureReason) {
+            XCTAssertNil(updated?.helpStartChosenAt)
+
+            // Verify the user-visible behavior: the externally rescheduled reminder alerts at its new due time.
+            clock.advance(by: externalTarget.timeIntervalSince(clock.now) + 1)
+            let dueReminders = engine.evaluateDueReminders()
+            XCTAssertTrue(dueReminders.contains { $0.id == reminder.id })
+        }
+    }
+
     func testTwoWayExternalSyncUpdateCompletionAndMissingCopySafety() async throws {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
