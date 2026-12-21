@@ -116,13 +116,13 @@ final class QuickInputParserTests: XCTestCase {
         // do not duplicate the 15-minute default in this regression test.
         let parserDefaultFallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
 
-        XCTAssertEqual(
+            XCTAssertEqual(
             parsed.target,
             .clockTime(targetDate: expectedDate, secondsFromNow: 23 * 3600)
         )
-        XCTAssertNotEqual(parsed.effectiveDurationSeconds, parserDefaultFallback)
-        XCTAssertEqual(parsed.title, "dentist")
-        XCTAssertTrue(parsed.matchedExplicitTime)
+            XCTAssertNotEqual(parsed.effectiveDurationSeconds, parserDefaultFallback)
+            XCTAssertEqual(parsed.title, "dentist")
+            XCTAssertTrue(parsed.matchedExplicitTime)
     }
 
     func test_B8_invalidISODateDoesNotRollIntoFollowingMonth() {
