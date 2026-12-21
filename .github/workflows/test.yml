@@ -9,39 +9,19 @@ permissions:
   contents: read
 
 jobs:
-  control-linux:
-    name: Verify Actions scheduling (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  build-test:
+    name: Build and test (macOS 15)
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
-      - name: Report runner
-        run: |
-          echo alive
-          uname -a
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-  probe:
-    name: Verify macOS runner availability (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-14, macos-15, macos-latest]
-    steps:
       - name: Report toolchain
         run: |
           sw_vers
           xcodebuild -version
           swift --version
-
-  build-test:
-    name: Build and test (macOS 14)
-    needs: probe
-    runs-on: macos-14
-    timeout-minutes: 45
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
 
       - name: Build
         run: swift build
