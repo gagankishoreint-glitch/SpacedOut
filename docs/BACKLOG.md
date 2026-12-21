@@ -5,6 +5,7 @@
 ### B1 — Locale-sensitive slash dates
 - **Status:** open
 - **Finding:** Slash-date parsing assumes month/day order, so day-first dates can be rejected or misinterpreted.
+- **Fallback-duration clarification:** The parser default is **15 minutes** (`fallbackDurationSeconds: Int = 15 * 60`). The existing invalid-date test explicitly overrides this with 600 seconds (10 minutes), so its assertion does not establish the application default. Any audit reference to the default as 10 minutes is incorrect.
 - **Phase:** 1
 
 ### B2 — Bare relative dates fall back to a short duration
