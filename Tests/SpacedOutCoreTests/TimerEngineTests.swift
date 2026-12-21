@@ -64,6 +64,45 @@ private final class LoadFailingStore: StatePersisting, @unchecked Sendable {
 
 @MainActor
 final class TimerEngineTests: XCTestCase {
+    func test_B9_farFutureISODateClampsScheduledTarget() {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_700_000_000))
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let maximumTarget = clock.now.addingTimeInterval(365 * 86_400)
+
+        let reminder = engine.createFromQuickInput("9999-12-31 09:00 far future task")
+
+        XCTExpectFailure("B9: a far-future date should schedule no later than the 365-day limit") {
+            XCTAssertLessThanOrEqual(reminder.targetDate, maximumTarget)
+            XCTAssertEqual(reminder.durationSeconds, 365 * 86_400)
+        }
+    }
+
+    func test_S1_elapsedMinutesExcludeScheduledWaitingTime() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+
+        let reminder = engine.createReminder(
+            title: "Scheduled focus session",
+            durationSeconds: 3600,
+            targetDate: clock.now.addingTimeInterval(3600)
+        )
+        clock.advance(by: 3600)
+        XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [reminder.id])
+        engine.completeReminder(id: reminder.id)
+
+        // S1 target: TimerEngine.dailyStats(for:calendar:).totalElapsedMinutes.
+        // Assumption to confirm before Phase 3: the replacement metric represents active
+        // focus/engagement time, not scheduled waiting. Completion exactly at the due
+        // instant therefore contributes zero focus minutes.
+        let stats = engine.dailyStats(for: clock.now, calendar: calendar)
+
+        XCTExpectFailure("S1: elapsed minutes should exclude time spent waiting for the scheduled due time") {
+            XCTAssertEqual(stats.totalElapsedMinutes, 0)
+        }
+    }
+
     func testZeroDriftAcrossSimulatedSleepWakeJump() {
         let clock = MutableTestClock()
         let store = InMemoryStateStore()
@@ -356,6 +395,32 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertFalse(engine.startHelpTimer(id: reminder.id))
         XCTAssertEqual(engine.triggeredQueue.map(\.id), [reminder.id])
         XCTAssertEqual(engine.history, [])
+    }
+
+    func test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let reminder = engine.createReminder(title: "Draft outline", durationSeconds: 60)
+        engine.updateReminder(id: reminder.id, firstStep: "Open the document")
+
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+
+        clock.advance(by: 10)
+        engine.togglePause(id: reminder.id)
+        XCTAssertEqual(engine.reminders.first { $0.id == reminder.id }?.status, .paused)
+
+        clock.advance(by: 5)
+        engine.togglePause(id: reminder.id)
+        XCTAssertEqual(engine.reminders.first { $0.id == reminder.id }?.status, .active)
+
+        clock.advance(by: 3)
+        let dueAlerts = engine.evaluateDueReminders()
+
+        XCTExpectFailure("B4: resuming during help-start should preserve the quiet countdown without immediately firing a due alert") {
+            XCTAssertTrue(dueAlerts.isEmpty)
+        }
     }
 
     func test_B3_externalRescheduleDuringHelpStartIsApplied() async throws {

@@ -3,23 +3,24 @@
 ## Correctness bugs
 
 ### B1 — Locale-sensitive slash dates
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B1_slashDateParsesAsDayFirst`
 - **Finding:** Slash-date parsing assumes month/day order, so day-first dates can be rejected or misinterpreted.
 - **Fallback-duration clarification:** The parser default is **15 minutes** (`fallbackDurationSeconds: Int = 15 * 60`). The existing invalid-date test explicitly overrides this with 600 seconds (10 minutes), so its assertion does not establish the application default. Any audit reference to the default as 10 minutes is incorrect.
 - **Phase:** 1
 
 ### B2 — Bare relative dates fall back to a short duration
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B2_bareTomorrowSchedulesAtNineAM`
 - **Finding:** Inputs such as bare “today” or “tomorrow” are treated as date-like without a time and can fall back to the default 15-minute duration. Planned behavior is 09:00 on the stated day.
 - **Phase:** 1
 
 ### B3 — External reschedule ignored during help start
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B3_externalRescheduleDuringHelpStartIsApplied`
 - **Finding:** An external reschedule during quiet-start/in-progress can be ignored while `helpStartChosenAt` remains set.
 - **Phase:** 1
 
 ### B4 — Pause/resume during quiet start can re-alert
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert`
+- **[VERIFY]** Confirm the user-facing UI can reach this pause/resume sequence during help-start.
 - **Finding:** Pausing during quiet-start/in-progress may persist an incorrect remaining duration; resuming can cause an alert to re-trigger almost immediately.
 - **Phase:** 1
 
@@ -39,12 +40,12 @@
 - **Phase:** 2
 
 ### B8 — ISO date parser does not validate round-trip dates
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B8_invalidISODateDoesNotRollIntoFollowingMonth`
 - **Finding:** ISO date parsing may accept invalid calendar dates by allowing date-component rollover (for example, February 30).
 - **Phase:** 1
 
 ### B9 — Duration clamp does not clamp target date
-- **Status:** open
+- **Status:** confirmed, test exists: `test_B9_farFutureISODateClampsScheduledTarget`
 - **Finding:** Parsed duration is capped at 365 days, but the corresponding target date is not consistently capped.
 - **Phase:** 1
 
@@ -58,12 +59,37 @@
 - **Finding:** `snoozeReminder` does not verify the reminder's current status before applying snooze behavior.
 - **Phase:** 1
 
+## Phase 1 parser decisions
+
+### D1 — Bare “today” after the 09:00 default has passed
+- **Decision:** A.
+- **Behavior:** Flag “9:00 AM has passed” in the preview and use the configured fallback duration. Do not roll the target to tomorrow or fire immediately.
+
+### D2 — Bare numeric hour without am/pm
+- **Decision:** A bare hour from 1 through 12 without an am/pm marker is ambiguous and must be flagged as ambiguous, using the fallback duration.
+- **24-hour forms:** Hours 13 through 23 and explicit colon forms are interpreted as 24-hour times.
+- **Compatibility:** Inspect the existing behavior for “at 9” and match it; do not silently change that established behavior.
+
+### D3 — Dates more than 365 days ahead
+- **Decision:** The parser treats dates more than 365 days ahead as unreadable and uses the fallback duration.
+- **Backstop:** Keep the engine's target-date clamp as a defensive backstop.
+
+### D4 — Default time for bare relative dates
+- **Decision:** Use a named 09:00 constant.
+- **Deferred:** Making the default time user-configurable is deferred; do not add a setting in Phase 1.
+
+### D5 — Slash-date disambiguation
+- **Decision:** Unambiguous slash dates take precedence: if the first number is greater than 12, parse day-first; if the second number is greater than 12, parse month-first. When both numbers are 12 or less, use the injected locale to decide.
+- **Preview:** Display the resolved date with a month name (for example, “Sat, 12 Nov”).
+
 ## Product and operational issues
 
 ### S1 — “Elapsed Minutes” does not measure focus time
-- **Status:** open
-- **Finding:** The current value measures time from reminder creation to completion, including time before a scheduled reminder becomes due. Planned replacement metrics are defined in Phase 3.
-- **Phase:** 0 regression test; Phase 3 replacement
+- **Status:** confirmed, expected-failure test exists: `test_S1_elapsedMinutesExcludeScheduledWaitingTime`
+- **Phase 1 disposition:** Keep the expected-failure test unchanged through Phase 1.
+- **Phase 3 disposition:** Rewrite the test in Phase 3. Its current focus-time assumption conflicts with the planned replacement metrics: Planned minutes, Started-within-10-min rate, and Median time-to-start. Do not treat the current assertion as the final metric specification.
+- **Finding:** The current `dailyStats(for:calendar:).totalElapsedMinutes` reports 60 minutes for a reminder completed at its scheduled due instant. The planned replacement metrics are defined in Phase 3.
+- **Phase:** Phase 0 regression test; Phase 3 metric replacement and test rewrite
 
 ### S2 — CI runner availability and workflow verification
 - **Status:** in progress

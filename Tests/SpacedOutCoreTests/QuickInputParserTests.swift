@@ -132,6 +132,19 @@ final class QuickInputParserTests: XCTestCase {
         }
     }
 
+    func test_B8_invalidISODateDoesNotRollIntoFollowingMonth() {
+        let now = makeDate(year: 2026, month: 1, day: 10, hour: 10, minute: 0)
+        let input = "2026-02-30 09:00 pay rent"
+        let parsed = QuickInputParser.parse(input, now: now, calendar: fixedCalendar)
+        let fallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
+
+        XCTExpectFailure("B8: invalid ISO calendar dates should be rejected instead of rolling into another month") {
+            XCTAssertEqual(parsed.title, input)
+            XCTAssertEqual(parsed.target, .duration(seconds: fallback))
+            XCTAssertFalse(parsed.matchedExplicitTime)
+        }
+    }
+
     func testNearDeadlineClockTimeUsesShortDelayAndHugeDurationFallsBackSafely() {
         let now = makeDate(hour: 10, minute: 0)
         let near = QuickInputParser.parse("at 10:00", now: now, calendar: fixedCalendar)
