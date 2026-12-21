@@ -59,32 +59,37 @@
 - **Finding:** `snoozeReminder` does not verify the reminder's current status before applying snooze behavior.
 - **Phase:** 1
 
-## Parser decisions needed for Phase 1
+## Phase 1 parser decisions
 
 ### D1 — Bare “today” after the 09:00 default has passed
-- **Status:** decision needed (Phase 1)
-- **Question:** If the user enters a bare “today” after 09:00, the default target time is already in the past. What should the preview and scheduling behavior be?
-- **Options:**
-  - **A (recommended):** Flag “09:00 has passed” in the preview and use the default fallback duration.
-  - **B:** Roll the target to 09:00 tomorrow.
-  - **C:** Fire immediately.
-- **Decision:** Awaiting owner decision. Do not implement in Phase 0.
+- **Decision:** A.
+- **Behavior:** Flag “9:00 AM has passed” in the preview and use the configured fallback duration. Do not roll the target to tomorrow or fire immediately.
 
-### D2 — Bare numeric hour in “tomorrow 9”
-- **Status:** decision needed (Phase 1)
-- **Question:** How should “tomorrow 9” be interpreted when the number has no am/pm marker or colon?
-- **Options:**
-  - **A:** Treat it as 09:00.
-  - **B:** Flag it as unreadable and use the default fallback duration.
-- **Decision:** Awaiting owner decision. Do not implement in Phase 0.
+### D2 — Bare numeric hour without am/pm
+- **Decision:** A bare hour from 1 through 12 without an am/pm marker is ambiguous and must be flagged as ambiguous, using the fallback duration.
+- **24-hour forms:** Hours 13 through 23 and explicit colon forms are interpreted as 24-hour times.
+- **Compatibility:** Inspect the existing behavior for “at 9” and match it; do not silently change that established behavior.
+
+### D3 — Dates more than 365 days ahead
+- **Decision:** The parser treats dates more than 365 days ahead as unreadable and uses the fallback duration.
+- **Backstop:** Keep the engine's target-date clamp as a defensive backstop.
+
+### D4 — Default time for bare relative dates
+- **Decision:** Use a named 09:00 constant.
+- **Deferred:** Making the default time user-configurable is deferred; do not add a setting in Phase 1.
+
+### D5 — Slash-date disambiguation
+- **Decision:** Unambiguous slash dates take precedence: if the first number is greater than 12, parse day-first; if the second number is greater than 12, parse month-first. When both numbers are 12 or less, use the injected locale to decide.
+- **Preview:** Display the resolved date with a month name (for example, “Sat, 12 Nov”).
 
 ## Product and operational issues
 
 ### S1 — “Elapsed Minutes” does not measure focus time
-- **Status:** confirmed, test exists: `test_S1_elapsedMinutesExcludeScheduledWaitingTime`
-- **Metric assumption to confirm in Phase 3:** The regression assumes the replacement metric measures active focus/engagement time and excludes scheduled waiting. Completing at the due instant therefore contributes zero focus minutes. The current `dailyStats(for:calendar:).totalElapsedMinutes` reports 60 minutes in that scenario.
-- **Finding:** The current value measures time from reminder creation to completion, including time before a scheduled reminder becomes due. Planned replacement metrics are defined in Phase 3.
-- **Phase:** 0 regression test; Phase 3 replacement
+- **Status:** confirmed, expected-failure test exists: `test_S1_elapsedMinutesExcludeScheduledWaitingTime`
+- **Phase 1 disposition:** Keep the expected-failure test unchanged through Phase 1.
+- **Phase 3 disposition:** Rewrite the test in Phase 3. Its current focus-time assumption conflicts with the planned replacement metrics: Planned minutes, Started-within-10-min rate, and Median time-to-start. Do not treat the current assertion as the final metric specification.
+- **Finding:** The current `dailyStats(for:calendar:).totalElapsedMinutes` reports 60 minutes for a reminder completed at its scheduled due instant. The planned replacement metrics are defined in Phase 3.
+- **Phase:** Phase 0 regression test; Phase 3 metric replacement and test rewrite
 
 ### S2 — CI runner availability and workflow verification
 - **Status:** in progress
