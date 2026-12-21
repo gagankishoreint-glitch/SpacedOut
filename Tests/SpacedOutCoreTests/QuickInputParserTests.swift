@@ -326,4 +326,42 @@ final class QuickInputParserTests: XCTestCase {
         }
     }
 
+
+    func testCharacterizesWholeInputNumbersAndRelativeWordInputs() {
+        let now = makeDate(hour: 10, minute: 0)
+        let cases: [(input: String, title: String, target: ParsedTarget, matchedExplicitTime: Bool)] = [
+            ("at 9", "at 9", .duration(seconds: 900), false),
+            ("9", "", .duration(seconds: 540), false),
+            ("at 9 pm", "", .clockTime(targetDate: makeDate(hour: 21, minute: 0), secondsFromNow: 39_600), true),
+            ("tomorrow at 9", "tomorrow at 9", .duration(seconds: 900), false),
+            ("tomorrow 9", "tomorrow 9", .duration(seconds: 900), false),
+            ("tomorrow 15", "tomorrow 15", .duration(seconds: 900), false),
+            ("today", "today", .duration(seconds: 900), false),
+            ("tomorrow", "tomorrow", .duration(seconds: 900), false),
+            ("tmrw", "tmrw", .duration(seconds: 900), false),
+            ("monday", "monday", .duration(seconds: 900), false),
+            ("today's", "today's", .duration(seconds: 900), false),
+            ("tomorrow's", "tomorrow's", .duration(seconds: 900), false),
+            ("tomorrow’s", "tomorrow’s", .duration(seconds: 900), false),
+            ("tomorrowland", "tomorrowland", .duration(seconds: 900), false),
+            ("tomorrow morning", "tomorrow morning", .duration(seconds: 900), false),
+            ("call tomorrow about the invoice", "call tomorrow about the invoice", .duration(seconds: 900), false),
+            ("15", "", .duration(seconds: 900), false),
+            ("1440", "", .duration(seconds: 86_400), false),
+            ("1441", "1441", .duration(seconds: 900), false),
+            ("0", "0", .duration(seconds: 900), false),
+            ("9 call mom", "9 call mom", .duration(seconds: 900), false)
+        ]
+
+        for testCase in cases {
+            let parsed = QuickInputParser.parse(testCase.input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, testCase.title, "title for: \\(testCase.input)")
+            XCTAssertEqual(parsed.target, testCase.target, "target for: \\(testCase.input)")
+            XCTAssertEqual(
+                parsed.matchedExplicitTime,
+                testCase.matchedExplicitTime,
+                "matchedExplicitTime for: \\(testCase.input)"
+            )
+        }
+    }
 }
