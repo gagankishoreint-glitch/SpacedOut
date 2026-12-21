@@ -76,13 +76,13 @@ final class QuickInputParserTests: XCTestCase {
     func testInvalidCalendarDateDoesNotFallThroughToClockTime() {
         let now = makeDate(hour: 10, minute: 0)
         let parsed = QuickInputParser.parse(
-            "25/11 09:00 pay rent",
+            "31/11 09:00 pay rent",
             now: now,
             fallbackDurationSeconds: 600,
             calendar: fixedCalendar
         )
 
-        XCTAssertEqual(parsed.title, "25/11 09:00 pay rent")
+        XCTAssertEqual(parsed.title, "31/11 09:00 pay rent")
         XCTAssertEqual(parsed.target, .duration(seconds: 600))
         XCTAssertFalse(parsed.matchedExplicitTime)
     }
