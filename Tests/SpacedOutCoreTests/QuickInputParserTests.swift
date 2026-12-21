@@ -87,29 +87,24 @@ final class QuickInputParserTests: XCTestCase {
         XCTAssertFalse(parsed.matchedExplicitTime)
     }
 
-    // This desired-behavior regression test intentionally coexists with
-    // testInvalidCalendarDateDoesNotFallThroughToClockTime, which records the
-    // current buggy behavior. Update that existing test in Phase 1 when B1 is fixed.
     func test_B1_slashDateParsesAsDayFirst() {
-        XCTExpectFailure("B1: day-first slash dates should parse as calendar dates") {
-            let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
-            let parsed = QuickInputParser.parse(
-                "25/11 09:00 pay rent",
-                now: now,
-                fallbackDurationSeconds: 600,
-                calendar: fixedCalendar
-            )
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let parsed = QuickInputParser.parse(
+            "25/11 09:00 pay rent",
+            now: now,
+            fallbackDurationSeconds: 600,
+            calendar: fixedCalendar
+        )
 
-            XCTAssertEqual(parsed.title, "pay rent")
-            XCTAssertEqual(
-                parsed.target,
-                .clockTime(
-                    targetDate: makeDate(year: 2026, month: 11, day: 25, hour: 9, minute: 0),
-                    secondsFromNow: 342_000
-                )
+        XCTAssertEqual(parsed.title, "pay rent")
+        XCTAssertEqual(
+            parsed.target,
+            .clockTime(
+                targetDate: makeDate(year: 2026, month: 11, day: 25, hour: 9, minute: 0),
+                secondsFromNow: 342_000
             )
-            XCTAssertTrue(parsed.matchedExplicitTime)
-        }
+        )
+        XCTAssertTrue(parsed.matchedExplicitTime)
     }
 
     func test_B2_bareTomorrowSchedulesAtNineAM() {
@@ -121,7 +116,6 @@ final class QuickInputParserTests: XCTestCase {
         // do not duplicate the 15-minute default in this regression test.
         let parserDefaultFallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
 
-        XCTExpectFailure("B2: a bare relative date should schedule the reminder for 09:00 tomorrow") {
             XCTAssertEqual(
                 parsed.target,
                 .clockTime(targetDate: expectedDate, secondsFromNow: 23 * 3600)
@@ -129,9 +123,7 @@ final class QuickInputParserTests: XCTestCase {
             XCTAssertNotEqual(parsed.effectiveDurationSeconds, parserDefaultFallback)
             XCTAssertEqual(parsed.title, "dentist")
             XCTAssertTrue(parsed.matchedExplicitTime)
-        }
     }
-
     func test_B8_invalidISODateDoesNotRollIntoFollowingMonth() {
         let now = makeDate(year: 2026, month: 1, day: 10, hour: 10, minute: 0)
         let input = "2026-02-30 09:00 pay rent"
@@ -238,5 +230,263 @@ final class QuickInputParserTests: XCTestCase {
             slashDate.target,
             .clockTime(targetDate: makeDate(year: 2026, month: 12, day: 1, hour: 14, minute: 0), secondsFromNow: 10 * 86400 + 4 * 3600)
         )
+    }
+    func testSlashDateAmbiguousOrderFollowsExplicitLocale() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let cases: [(identifier: String, year: Int, month: Int, day: Int)] = [
+            ("en_US", 2026, 12, 1),
+            ("en_GB", 2027, 1, 12),
+            ("en_IN", 2027, 1, 12),
+            ("ja_JP", 2026, 12, 1),
+            ("de_DE", 2027, 1, 12)
+        ]
+
+        for testCase in cases {
+            let parsed = QuickInputParser.parse(
+                "12/01 14:00 task",
+                now: now,
+                fallbackDurationSeconds: 600,
+                calendar: fixedCalendar,
+                locale: Locale(identifier: testCase.identifier)
+            )
+
+            XCTAssertEqual(parsed.title, "task", testCase.identifier)
+            guard case .clockTime(let targetDate, _) = parsed.target else {
+                XCTFail("Expected a calendar target for \\(testCase.identifier)")
+                continue
+            }
+            XCTAssertEqual(
+                targetDate,
+                makeDate(year: testCase.year, month: testCase.month, day: testCase.day, hour: 14, minute: 0),
+                testCase.identifier
+            )
+        }
+    }
+
+    func testSlashDateUnambiguousOrdersOverrideLocale() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        for identifier in ["en_US", "en_GB"] {
+            let locale = Locale(identifier: identifier)
+            for input in ["25/11 14:00 task", "11/25 14:00 task"] {
+                let parsed = QuickInputParser.parse(
+                    input,
+                    now: now,
+                    fallbackDurationSeconds: 600,
+                    calendar: fixedCalendar,
+                    locale: locale
+                )
+                XCTAssertEqual(parsed.title, "task", "\\(identifier): \\(input)")
+                guard case .clockTime(let targetDate, _) = parsed.target else {
+                    XCTFail("Expected a calendar target for \\(identifier): \\(input)")
+                    continue
+                }
+                XCTAssertEqual(
+                    targetDate,
+                    makeDate(year: 2026, month: 11, day: 25, hour: 14, minute: 0),
+                    "\\(identifier): \\(input)"
+                )
+            }
+        }
+    }
+
+    func testSlashDateWithBothNumbersOverTwelveIsUnreadable() {
+        let now = makeDate(hour: 10, minute: 0)
+        for identifier in ["en_US", "en_GB"] {
+            let input = "13/13 09:00 task"
+            let parsed = QuickInputParser.parse(
+                input,
+                now: now,
+                fallbackDurationSeconds: 600,
+                calendar: fixedCalendar,
+                locale: Locale(identifier: identifier)
+            )
+            XCTAssertEqual(parsed.title, input, identifier)
+            XCTAssertEqual(parsed.target, .duration(seconds: 600), identifier)
+            XCTAssertFalse(parsed.matchedExplicitTime, identifier)
+        }
+    }
+
+    func testSlashDateWithInvalidDayDoesNotRollIntoAnotherMonth() {
+        let now = makeDate(hour: 10, minute: 0)
+        for identifier in ["en_US", "en_GB"] {
+            let input = "31/11 09:00 task"
+            let parsed = QuickInputParser.parse(
+                input,
+                now: now,
+                fallbackDurationSeconds: 600,
+                calendar: fixedCalendar,
+                locale: Locale(identifier: identifier)
+            )
+            XCTAssertEqual(parsed.title, input, identifier)
+            XCTAssertEqual(parsed.target, .duration(seconds: 600), identifier)
+            XCTAssertFalse(parsed.matchedExplicitTime, identifier)
+        }
+    }
+
+
+    func testCharacterizesWholeInputNumbersAndRelativeWordInputs() {
+        let now = makeDate(hour: 10, minute: 0)
+        let cases: [(input: String, title: String, target: ParsedTarget, matchedExplicitTime: Bool)] = [
+            ("at 9", "at 9", .duration(seconds: 900), false),
+            ("9", "", .duration(seconds: 540), false),
+            ("at 9 pm", "", .clockTime(targetDate: makeDate(hour: 21, minute: 0), secondsFromNow: 39_600), true),
+            ("tomorrow at 9", "tomorrow at 9", .duration(seconds: 900), false),
+            ("tomorrow 9", "tomorrow 9", .duration(seconds: 900), false),
+            ("tomorrow 15", "tomorrow 15", .duration(seconds: 900), false),
+            ("today", "", .duration(seconds: 900), false),
+            ("tomorrow", "", .clockTime(targetDate: makeDate(day: 22, hour: 9, minute: 0), secondsFromNow: 23 * 3600), true),
+            ("tmrw", "", .clockTime(targetDate: makeDate(day: 22, hour: 9, minute: 0), secondsFromNow: 23 * 3600), true),
+            ("monday", "monday", .duration(seconds: 900), false),
+            ("today's", "today's", .duration(seconds: 900), false),
+            ("tomorrow's", "tomorrow's", .duration(seconds: 900), false),
+            ("tomorrow’s", "tomorrow’s", .duration(seconds: 900), false),
+            ("tomorrowland", "tomorrowland", .duration(seconds: 900), false),
+            ("tomorrow morning", "tomorrow morning", .duration(seconds: 900), false),
+            ("call tomorrow about the invoice", "call tomorrow about the invoice", .duration(seconds: 900), false),
+            ("15", "", .duration(seconds: 900), false),
+            ("1440", "", .duration(seconds: 86_400), false),
+            ("1441", "1441", .duration(seconds: 900), false),
+            ("0", "0", .duration(seconds: 900), false),
+            ("9 call mom", "9 call mom", .duration(seconds: 900), false)
+        ]
+
+        for testCase in cases {
+            let parsed = QuickInputParser.parse(testCase.input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, testCase.title, "title for: \\(testCase.input)")
+            XCTAssertEqual(parsed.target, testCase.target, "target for: \\(testCase.input)")
+            XCTAssertEqual(
+                parsed.matchedExplicitTime,
+                testCase.matchedExplicitTime,
+                "matchedExplicitTime for: \\(testCase.input)"
+            )
+        }
+    }
+
+    func test_B2_bareRelativeDatesAtStartOrEndScheduleAtNineAM() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let tomorrowAtNine = makeDate(year: 2026, month: 11, day: 22, hour: 9, minute: 0)
+        let cases: [(input: String, title: String, targetDate: Date)] = [
+            ("tomorrow", "", tomorrowAtNine),
+            ("dentist tomorrow", "dentist", tomorrowAtNine),
+            ("tomorrow dentist", "dentist", tomorrowAtNine)
+        ]
+
+        for testCase in cases {
+            let parsed = QuickInputParser.parse(testCase.input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, testCase.title, "title for: \\(testCase.input)")
+            XCTAssertEqual(
+                parsed.target,
+                .clockTime(
+                    targetDate: testCase.targetDate,
+                    secondsFromNow: max(10, Int(testCase.targetDate.timeIntervalSince(now).rounded()))
+                ),
+                "target for: \\(testCase.input)"
+            )
+            XCTAssertTrue(parsed.matchedExplicitTime, "explicit date for: \\(testCase.input)")
+        }
+    }
+
+    func test_B2_bareRelativeDateRejectsDanglingFragmentsAtEitherEdge() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let fallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
+        let inputs = [
+            "tomorrow 9",
+            "tomorrow 15",
+            "tomorrow at 9",
+            "tomorrow morning",
+            "tomorrow afternoon",
+            "tomorrow evening",
+            "tomorrow night",
+            "tomorrow tonight",
+            "9 tomorrow",
+            "15 tomorrow",
+            "at 9 tomorrow",
+            "morning tomorrow",
+            "afternoon tomorrow",
+            "evening tomorrow",
+            "night tomorrow",
+            "tonight tomorrow"
+        ]
+
+        for input in inputs {
+            let parsed = QuickInputParser.parse(input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, input, "title for: \\(input)")
+            XCTAssertEqual(parsed.target, .duration(seconds: fallback), "target for: \\(input)")
+            XCTAssertFalse(parsed.matchedExplicitTime, "explicit time for: \\(input)")
+        }
+    }
+
+    func test_B2_explicitTimesStillWinForBareRelativeDates() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let nineAM = QuickInputParser.parse("tomorrow 9am", now: now, calendar: fixedCalendar)
+        XCTAssertEqual(nineAM.title, "")
+        XCTAssertEqual(
+            nineAM.target,
+            .clockTime(targetDate: makeDate(year: 2026, month: 11, day: 22, hour: 9, minute: 0), secondsFromNow: 23 * 3600)
+        )
+        XCTAssertTrue(nineAM.matchedExplicitTime)
+
+        let twoPM = QuickInputParser.parse("tomorrow 14:00", now: now, calendar: fixedCalendar)
+        XCTAssertEqual(twoPM.title, "")
+        XCTAssertEqual(
+            twoPM.target,
+            .clockTime(targetDate: makeDate(year: 2026, month: 11, day: 22, hour: 14, minute: 0), secondsFromNow: 28 * 3600)
+        )
+        XCTAssertTrue(twoPM.matchedExplicitTime)
+    }
+
+    func test_D1_bareTodayAfterNineUsesFallbackAndShowsPreviewNotice() {
+        let afterNine = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let parsed = QuickInputParser.parse(
+            "today",
+            now: afterNine,
+            fallbackDurationSeconds: 1_800,
+            calendar: fixedCalendar
+        )
+
+        XCTAssertEqual(parsed.title, "")
+        XCTAssertEqual(parsed.target, .duration(seconds: 1_800))
+        XCTAssertFalse(parsed.matchedExplicitTime)
+        XCTAssertEqual(parsed.previewNotice, "9:00 AM has passed")
+        XCTAssertEqual(parsed.previewBadge(at: afterNine, calendar: fixedCalendar), "9:00 AM has passed · 30m")
+    }
+
+    func test_D1_bareTodayBeforeNineStillSchedulesAtNine() {
+        let beforeNine = makeDate(year: 2026, month: 11, day: 21, hour: 8, minute: 30)
+        let parsed = QuickInputParser.parse("today", now: beforeNine, calendar: fixedCalendar)
+
+        XCTAssertEqual(parsed.title, "")
+        XCTAssertEqual(
+            parsed.target,
+            .clockTime(targetDate: makeDate(year: 2026, month: 11, day: 21, hour: 9, minute: 0), secondsFromNow: 1_800)
+        )
+        XCTAssertTrue(parsed.matchedExplicitTime)
+        XCTAssertNil(parsed.previewNotice)
+    }
+
+    func test_D2_bareNumbersNeverBecomeClockTimesButExplicitFormsDo() {
+        let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
+        let fallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
+
+        for input in ["tomorrow 9", "tomorrow 12", "tomorrow 15"] {
+            let parsed = QuickInputParser.parse(input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, input, "title for: \\(input)")
+            XCTAssertEqual(parsed.target, .duration(seconds: fallback), "target for: \\(input)")
+            XCTAssertFalse(parsed.matchedExplicitTime, "explicit time for: \\(input)")
+        }
+
+        for input in ["tomorrow 9:00", "tomorrow 9am"] {
+            let parsed = QuickInputParser.parse(input, now: now, calendar: fixedCalendar)
+            XCTAssertEqual(parsed.title, "")
+            XCTAssertEqual(
+                parsed.target,
+                .clockTime(
+                    targetDate: makeDate(year: 2026, month: 11, day: 22, hour: 9, minute: 0),
+                    secondsFromNow: 23 * 3600
+                ),
+                "target for: \\(input)"
+            )
+            XCTAssertTrue(parsed.matchedExplicitTime, "explicit time for: \\(input)")
+        }
     }
 }

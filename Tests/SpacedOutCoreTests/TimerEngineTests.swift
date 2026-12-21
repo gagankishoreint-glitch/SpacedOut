@@ -77,6 +77,23 @@ final class TimerEngineTests: XCTestCase {
         }
     }
 
+    func testQuickInputEngineUsesSameExplicitLocaleAsParserPreview() {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_795_260_000))
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let input = "12/01 14:00 pay rent"
+        let locale = Locale(identifier: "en_GB")
+        let preview = QuickInputParser.parse(input, now: clock.now, locale: locale)
+
+        let reminder = engine.createFromQuickInput(input, locale: locale)
+
+        guard case .clockTime(let previewTarget, _) = preview.target else {
+            XCTFail("Expected parser preview to resolve a calendar date")
+            return
+        }
+        XCTAssertEqual(reminder.targetDate, previewTarget)
+        XCTAssertEqual(reminder.title, preview.title)
+    }
+
     func test_S1_elapsedMinutesExcludeScheduledWaitingTime() {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())

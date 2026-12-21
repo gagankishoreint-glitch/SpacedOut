@@ -65,10 +65,11 @@
 - **Decision:** A.
 - **Behavior:** Flag “9:00 AM has passed” in the preview and use the configured fallback duration. Do not roll the target to tomorrow or fire immediately.
 
-### D2 — Bare numeric hour without am/pm
-- **Decision:** A bare hour from 1 through 12 without an am/pm marker is ambiguous and must be flagged as ambiguous, using the fallback duration.
-- **24-hour forms:** Hours 13 through 23 and explicit colon forms are interpreted as 24-hour times.
-- **Compatibility:** Inspect the existing behavior for “at 9” and match it; do not silently change that established behavior.
+### D2 — Bare numeric input is never a clock time
+- **Decision:** A bare number is never a clock time. When it is the entire input, it is a duration in minutes (existing behavior, 0 < n <= 1440). Otherwise it is title text.
+- **Clock-time forms:** Only colon forms and explicit am/pm forms are clock times. Do not interpret bare 13–23 as 24-hour times.
+- **Compatibility:** Keep the existing behavior for “at 9”; do not silently change it.
+- **Phase 1 verification:** Whole-input numbers in the accepted range remain minute durations; bare numbers in other inputs are not clock times and remain part of the title. Only colon and explicit am/pm forms are recognized as clock times. No bare 13–23 interpretation is added.
 
 ### D3 — Dates more than 365 days ahead
 - **Decision:** The parser treats dates more than 365 days ahead as unreadable and uses the fallback duration.
@@ -128,3 +129,22 @@
 - **Location:** `Sources/SpacedOutApp/Services/AppleRemindersService.swift`
 - **Finding:** `requestFullAccessToReminders()` and `requestFullAccessToEvents()` warn that sending the main-actor-isolated `EKEventStore` across actor boundaries risks data races.
 - **Note:** Harmless in the current Swift 5 language mode; these warnings would become errors under Swift 6 language mode. Log only; do not fix as part of Phase 0.
+
+### BUG-103 — Slash dates with an explicit year are unreadable
+- **Status:** open; feature gap, not part of Phase 1 implementation
+- **Severity:** minor
+- **Location:** `Sources/SpacedOutCore/QuickInputParser.swift`
+- **Finding:** Slash-date inputs that include an explicit year (for example, `25/11/2026 09:00`) are not supported by the current slash-date grammar and fall back to the reminder title plus fallback duration.
+- **Disposition:** Log only. Do not implement explicit-year slash-date parsing as part of B2 or Phase 1.
+
+### BUG-104 — B9 test depends on machine time zone
+- **Status:** open; minor; report-only, do not fix now
+- **Location:** `Tests/SpacedOutCoreTests/TimerEngineTests.swift` (`test_B9_farFutureISODateClampsScheduledTarget`)
+- **Finding:** The test produces 03:30 UTC on a UTC+05:30 machine but 09:00 on CI, showing that its result depends on the host time zone.
+- **Disposition:** When implementing B9, inject a fixed calendar and time zone into the test. Do not change production behavior for this issue.
+
+### BUG-105 — Core date formatters use the process locale
+- **Status:** open; minor; report-only
+- **Location:** `Sources/SpacedOutCore/QuickInputParser.swift` (`ParsedReminderInput.formatTarget`) and `Sources/SpacedOutCore/Models.swift` (`ReminderItem.formattedTargetDate`)
+- **Finding:** Both display-formatting paths use `Locale.current` for short time and localized month formatting. Their output can vary with the host's locale even when the calendar is injected.
+- **Disposition:** Do not change during B2. Pass an explicit locale through the parse-preview and date-display formatting path in the parse-preview step, with deterministic locale coverage.

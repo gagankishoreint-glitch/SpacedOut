@@ -9,11 +9,18 @@ public struct ParsedReminderInput: Equatable, Sendable {
     public let title: String
     public let target: ParsedTarget
     public let matchedExplicitTime: Bool
+    public let previewNotice: String?
 
-    public init(title: String, target: ParsedTarget, matchedExplicitTime: Bool) {
+    public init(
+        title: String,
+        target: ParsedTarget,
+        matchedExplicitTime: Bool,
+        previewNotice: String? = nil
+    ) {
         self.title = title
         self.target = target
         self.matchedExplicitTime = matchedExplicitTime
+        self.previewNotice = previewNotice
     }
 
     public var effectiveDurationSeconds: Int {
@@ -24,6 +31,9 @@ public struct ParsedReminderInput: Equatable, Sendable {
     }
 
     public func previewBadge(at now: Date, calendar: Calendar = .current) -> String {
+        if let previewNotice, case .duration(let seconds) = target {
+            return "\(previewNotice) · \(Self.humanDuration(seconds))"
+        }
         switch target {
         case .duration(let seconds):
             let targetDate = now.addingTimeInterval(TimeInterval(seconds))
@@ -105,8 +115,16 @@ public enum QuickInputParser {
             return ParsedReminderInput(title: "", target: .duration(seconds: seconds), matchedExplicitTime: false)
         }
 
-        if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar) {
+        if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar, locale: locale) {
             return calendarMatch
+        }
+        if let relativeMatch = extractBareRelativeDate(
+            from: trimmed,
+            now: now,
+            fallbackDurationSeconds: fallbackDurationSeconds,
+            calendar: calendar
+        ) {
+            return relativeMatch
         }
         if containsExplicitCalendarDate(trimmed) {
             return ParsedReminderInput(
@@ -129,7 +147,7 @@ public enum QuickInputParser {
         )
     }
 
-    private static func extractCalendarDateTime(from input: String, now: Date, calendar: Calendar) -> ParsedReminderInput? {
+    private static func extractCalendarDateTime(from input: String, now: Date, calendar: Calendar, locale: Locale) -> ParsedReminderInput? {
         let timeClause = #"(?:(?:at)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"#
 
         // 1. ISO / numeric date + time: "2026-11-25 14:30" or "11/25 at 4:30pm"
@@ -146,10 +164,27 @@ public enum QuickInputParser {
 
         let slashPattern = #"(?:^|\s)(?:on\s+)?(\d{1,2})/(\d{1,2})\s+"# + timeClause + #"(?=\s|$)"#
         if let match = firstRegexMatch(slashPattern, in: input),
-           let m = intGroup(1, match, input), let d = intGroup(2, match, input),
-           (1...12).contains(m), (1...31).contains(d),
+           let first = intGroup(1, match, input), let second = intGroup(2, match, input),
+           (1...31).contains(first), (1...31).contains(second),
+           !(first > 12 && second > 12),
            let (hour, minute) = parseTimeGroups(hourIdx: 3, minIdx: 4, merIdx: 5, match: match, input: input) {
-            if let date = resolveUpcomingMonthDay(month: m, day: d, hour: hour, minute: minute, now: now, calendar: calendar) {
+            let month: Int
+            let day: Int
+            if first > 12 {
+                day = first
+                month = second
+            } else if second > 12 {
+                month = first
+                day = second
+            } else if isDayFirstLocale(locale) {
+                day = first
+                month = second
+            } else {
+                month = first
+                day = second
+            }
+
+            if let date = resolveUpcomingMonthDay(month: month, day: day, hour: hour, minute: minute, now: now, calendar: calendar) {
                 return buildDateMatch(input: input, match: match, targetDate: date, now: now)
             }
         }
@@ -233,6 +268,68 @@ public enum QuickInputParser {
         }
 
         return nil
+    }
+
+
+    private static func extractBareRelativeDate(
+        from input: String,
+        now: Date,
+        fallbackDurationSeconds: Int,
+        calendar: Calendar
+    ) -> ParsedReminderInput? {
+        let pattern = #"(?i)^(today|tomorrow|tmrw)(?:\s+(.+))?$|^(.+?)\s+(today|tomorrow|tmrw)$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(input.startIndex..<input.endIndex, in: input)
+        guard let match = regex.firstMatch(in: input, range: range) else { return nil }
+
+        let keyword = stringGroup(1, match, input) ?? stringGroup(4, match, input)
+        guard let keyword else { return nil }
+        let remainder = stringGroup(2, match, input) ?? stringGroup(3, match, input) ?? ""
+        if hasDanglingRelativeDateFragment(remainder) {
+            return nil
+        }
+
+        let dayOffset = keyword.lowercased() == "today" ? 0 : 1
+        guard let baseDay = calendar.date(byAdding: .day, value: dayOffset, to: now) else { return nil }
+        var components = calendar.dateComponents([.year, .month, .day], from: baseDay)
+        components.hour = 9
+        components.minute = 0
+        components.second = 0
+        guard let targetDate = calendar.date(from: components) else { return nil }
+
+        if keyword.lowercased() == "today", now > targetDate {
+            return ParsedReminderInput(
+                title: cleanTitle(remainder),
+                target: .duration(seconds: max(10, fallbackDurationSeconds)),
+                matchedExplicitTime: false,
+                previewNotice: "9:00 AM has passed"
+            )
+        }
+
+        let secondsFromNow = max(10, Int(targetDate.timeIntervalSince(now).rounded()))
+        return ParsedReminderInput(
+            title: cleanTitle(remainder),
+            target: .clockTime(targetDate: targetDate, secondsFromNow: secondsFromNow),
+            matchedExplicitTime: true
+        )
+    }
+
+    private static func hasDanglingRelativeDateFragment(_ remainder: String) -> Bool {
+        guard !remainder.isEmpty else { return false }
+        let edgeFragment = #"(?:\d+|at\s+\d+(?::\d{2})?(?:\s*(?:am|pm))?|morning|afternoon|evening|night|tonight)"#
+        let pattern = #"(?i)^(?:"# + edgeFragment + #")(?:\b|$)|(?:^|\s)(?:"# + edgeFragment + #")$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        let range = NSRange(remainder.startIndex..<remainder.endIndex, in: remainder)
+        return regex.firstMatch(in: remainder, range: range) != nil
+    }
+
+    private static func isDayFirstLocale(_ locale: Locale) -> Bool {
+        let format = DateFormatter.dateFormat(fromTemplate: "Md", options: 0, locale: locale) ?? ""
+        guard let dayIndex = format.firstIndex(of: "d"),
+              let monthIndex = format.firstIndex(of: "M") else {
+            return false
+        }
+        return dayIndex < monthIndex
     }
 
     private static func resolveUpcomingMonthDay(
