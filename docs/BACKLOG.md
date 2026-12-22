@@ -14,16 +14,12 @@
 - **Phase:** 1
 
 ### B3 — External reschedule ignored during help start
-- **Status:** local correction implemented; verification blocked because this environment has no Swift toolchain. Keep `XCTExpectFailure` until the regression passes on macOS.
-- **Regressions:** `test_B3_externalRescheduleDuringHelpStartIsApplied` and `test_B3_externalDueRescheduleClearsHelpStartAndTriggers` (future and already-due reschedules).
+- **Status:** confirmed, test exists: `test_B3_externalRescheduleDuringHelpStartIsApplied`
 - **Finding:** An external reschedule during quiet-start/in-progress can be ignored while `helpStartChosenAt` remains set.
 - **Phase:** 1
 
 ### B4 — Pause/resume during quiet start can re-alert
-- **Status:** local engine correction, remaining-time/queue assertions, and Pause/Resume controls in the full-screen alert and floating row implemented; verification blocked because this environment has no Swift toolchain. Keep `XCTExpectFailure` until the regression passes on macOS.
-- **Regressions:** `test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert`; `testPausedQuietStartDoesNotBlockUnrelatedDueReminder`.
-- **Queue behavior:** paused Starting entries are tracked separately from active quiet-start blockers; an unrelated due reminder remains eligible for its alert.
-- **Manual verification:** confirm the full-screen alert remains available for the paused item when no other due alert is active, that a newly due item takes priority, and both surfaces show the same paused/resumed state.
+- **Status:** confirmed, test exists: `test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert`
 - **[VERIFY]** Confirm the user-facing UI can reach this pause/resume sequence during help-start.
 - **Finding:** Pausing during quiet-start/in-progress may persist an incorrect remaining duration; resuming can cause an alert to re-trigger almost immediately.
 - **Phase:** 1
@@ -44,14 +40,12 @@
 - **Phase:** 2
 
 ### B8 — ISO date parser does not validate round-trip dates
-- **Status:** local calendar-component round-trip validation implemented; verification blocked because this environment has no Swift toolchain. Keep `XCTExpectFailure` until the invalid-date regression passes on macOS.
-- **Regression:** `test_B8_invalidISODateDoesNotRollIntoFollowingMonth`; added leap-day/non-leap-day coverage.
+- **Status:** confirmed, test exists: `test_B8_invalidISODateDoesNotRollIntoFollowingMonth`
 - **Finding:** ISO date parsing may accept invalid calendar dates by allowing date-component rollover (for example, February 30).
 - **Phase:** 1
 
 ### B9 — Duration clamp does not clamp target date
-- **Status:** parser fallback for dates more than 365 days ahead and the TimerEngine target clamp are implemented locally. Verification blocked because this environment has no Swift toolchain; keep the direct-engine `XCTExpectFailure` until it passes on macOS.
-- **Regressions:** `test_B9_farFutureCalendarDateUsesConfiguredFallback` covers parser policy; `test_B9_farFutureTargetClampsScheduledTarget` covers the engine backstop with an absolute `Date` target.
+- **Status:** confirmed, test exists: `test_B9_farFutureISODateClampsScheduledTarget`
 - **Finding:** Parsed duration is capped at 365 days, but the corresponding target date is not consistently capped.
 - **Phase:** 1
 
@@ -78,9 +72,8 @@
 - **Phase 1 verification:** Whole-input numbers in the accepted range remain minute durations; bare numbers in other inputs are not clock times and remain part of the title. Only colon and explicit am/pm forms are recognized as clock times. No bare 13–23 interpretation is added.
 
 ### D3 — Dates more than 365 days ahead
-- **Decision:** The parser treats dates more than 365 days ahead as unreadable and uses the configured fallback duration.
-- **Implementation status:** parser policy implemented locally; regression added but not yet run on macOS.
-- **Backstop:** Keep the engine's target-date clamp as a defensive backstop, tested independently using an absolute `Date` target.
+- **Decision:** The parser treats dates more than 365 days ahead as unreadable and uses the fallback duration.
+- **Backstop:** Keep the engine's target-date clamp as a defensive backstop.
 
 ### D4 — Default time for bare relative dates
 - **Decision:** Use a named 09:00 constant.
@@ -146,9 +139,9 @@
 
 ### BUG-104 — B9 test depends on machine time zone
 - **Status:** open; minor; report-only, do not fix now
-- **Location:** `Tests/SpacedOutCoreTests/TimerEngineTests.swift` (`test_B9_farFutureTargetClampsScheduledTarget`)
-- **Finding:** The former quick-input-based regression depended on host time-zone interpretation of its ISO target.
-- **Disposition:** The local B9 regression now tests TimerEngine with an absolute `Date` target, avoiding host time-zone parsing. This test has not run because Swift is unavailable in the current environment.
+- **Location:** `Tests/SpacedOutCoreTests/TimerEngineTests.swift` (`test_B9_farFutureISODateClampsScheduledTarget`)
+- **Finding:** The test produces 03:30 UTC on a UTC+05:30 machine but 09:00 on CI, showing that its result depends on the host time zone.
+- **Disposition:** When implementing B9, inject a fixed calendar and time zone into the test. Do not change production behavior for this issue.
 
 ### BUG-105 — Core date formatters use the process locale
 - **Status:** open; minor; report-only
