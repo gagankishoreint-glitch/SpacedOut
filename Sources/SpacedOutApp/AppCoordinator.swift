@@ -268,6 +268,8 @@ final class AppCoordinator {
         engine.togglePause(id: id)
         soundHaptics.performHaptic(.generic, enabled: engine.settings.hapticsEnabled)
         statusBarController?.refreshStatusTitle()
+        presentNextDeferredAlertCue()
+        refreshAlertPresentation()
     }
 
     func adjustRemaining(id: UUID, deltaSeconds: Int) {
@@ -679,12 +681,16 @@ final class AppCoordinator {
     }
 
     var currentAlertItem: ReminderItem? {
-        testPreviewReminder ?? engine.quietStartQueue.first ?? engine.triggeredQueue.first
+        testPreviewReminder
+            ?? engine.quietStartQueue.first
+            ?? engine.triggeredQueue.first
+            ?? engine.pausedQuietStartReminders.first
     }
 
     var activeAlertQueueCount: Int {
         if testPreviewReminder != nil { return 1 }
-        return engine.quietStartQueue.count + engine.triggeredQueue.count
+        let activeCount = engine.quietStartQueue.count + engine.triggeredQueue.count
+        return activeCount > 0 ? activeCount : engine.pausedQuietStartReminders.count
     }
 
     private func handleTick() {

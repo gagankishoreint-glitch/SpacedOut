@@ -35,6 +35,8 @@ public enum AccentPreset: String, Codable, Sendable, CaseIterable, Identifiable 
 }
 
 public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
+    static let helpStartDurationSeconds: TimeInterval = 120
+
     public let id: UUID
     public var title: String
     public var durationSeconds: Int
@@ -140,12 +142,18 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
 
     public func startState(at now: Date) -> ReminderStartState {
         guard let helpStartChosenAt else { return .notStarted }
-        return now.timeIntervalSince(helpStartChosenAt) < 120 ? .quietCountdown : .inProgress
+        if status == .paused {
+            return (pausedRemainingSeconds ?? 0) > 0 ? .quietCountdown : .inProgress
+        }
+        return now.timeIntervalSince(helpStartChosenAt) < Self.helpStartDurationSeconds ? .quietCountdown : .inProgress
     }
 
     public func helpStartRemainingSeconds(at now: Date) -> TimeInterval? {
         guard let helpStartChosenAt else { return nil }
-        return max(0, helpStartChosenAt.addingTimeInterval(120).timeIntervalSince(now))
+        if status == .paused {
+            return max(0, pausedRemainingSeconds ?? 0)
+        }
+        return max(0, helpStartChosenAt.addingTimeInterval(Self.helpStartDurationSeconds).timeIntervalSince(now))
     }
 
     public func formattedTargetDate(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -191,10 +199,11 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         switch status {
         case .paused:
             let rem = max(0, pausedRemainingSeconds ?? total)
-            return min(1.0, max(0.0, 1.0 - rem / total))
+            let progressDuration = helpStartChosenAt == nil ? total : Self.helpStartDurationSeconds
+            return min(1.0, max(0.0, 1.0 - rem / progressDuration))
         case .active:
             if let helpStartRemaining = helpStartRemainingSeconds(at: now) {
-                return min(1.0, max(0.0, 1.0 - helpStartRemaining / 120))
+                return min(1.0, max(0.0, 1.0 - helpStartRemaining / Self.helpStartDurationSeconds))
             }
             let rem = max(0, targetDate.timeIntervalSince(now))
             return min(1.0, max(0.0, 1.0 - rem / total))

@@ -135,7 +135,9 @@ struct FullScreenAlertView: View {
                             }
                             .frame(width: 64, height: 64)
 
-                            Text("In progress soon · \(ReminderItem.formatDuration(Int(ceil(remaining)))) left")
+                            Text(item.status == .paused
+                                ? "Paused · Quiet start · \(ReminderItem.formatDuration(Int(ceil(remaining)))) left"
+                                : "In progress soon · \(ReminderItem.formatDuration(Int(ceil(remaining)))) left")
                                 .font(.system(size: 13, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(inkMuted)
@@ -175,6 +177,18 @@ struct FullScreenAlertView: View {
                     VStack(spacing: 14) {
                         if isQuietCountdown {
                             HStack(spacing: 12) {
+                                Button {
+                                    coordinator.togglePause(id: item.id)
+                                } label: {
+                                    Label(
+                                        item.status == .paused ? "Resume" : "Pause",
+                                        systemImage: item.status == .paused ? "play.fill" : "pause.fill"
+                                    )
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel(item.status == .paused ? "Resume quiet-start countdown" : "Pause quiet-start countdown")
+                                .accessibilityHint(item.status == .paused ? "Continues the frozen countdown" : "Freezes the remaining quiet-start time")
+
                                 Button("Later") {
                                     coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
                                 }
