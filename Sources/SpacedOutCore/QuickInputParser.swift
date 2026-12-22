@@ -116,6 +116,14 @@ public enum QuickInputParser {
         }
 
         if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar, locale: locale) {
+            if case .clockTime(let targetDate, _) = calendarMatch.target,
+               targetDate.timeIntervalSince(now) > TimeInterval(365 * 86_400) {
+                return ParsedReminderInput(
+                    title: cleanTitle(trimmed),
+                    target: .duration(seconds: max(10, fallbackDurationSeconds)),
+                    matchedExplicitTime: false
+                )
+            }
             return calendarMatch
         }
         if let relativeMatch = extractBareRelativeDate(
@@ -158,7 +166,10 @@ public enum QuickInputParser {
             var comps = DateComponents(year: y, month: m, day: d, hour: hour, minute: minute, second: 0)
             comps.calendar = calendar
             if let date = calendar.date(from: comps), date.timeIntervalSince(now) > 5 {
-                return buildDateMatch(input: input, match: match, targetDate: date, now: now)
+                let roundTrip = calendar.dateComponents([.year, .month, .day], from: date)
+                if roundTrip.year == y, roundTrip.month == m, roundTrip.day == d {
+                    return buildDateMatch(input: input, match: match, targetDate: date, now: now)
+                }
             }
         }
 

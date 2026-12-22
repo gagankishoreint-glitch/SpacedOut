@@ -129,6 +129,12 @@ public final class TimerEngine {
             .sorted { ($0.helpStartChosenAt ?? .distantFuture) < ($1.helpStartChosenAt ?? .distantFuture) }
     }
 
+    public var pausedQuietStartReminders: [ReminderItem] {
+        reminders
+            .filter { $0.status == .paused && $0.startState(at: clock.now) == .quietCountdown }
+            .sorted { ($0.helpStartChosenAt ?? .distantFuture) < ($1.helpStartChosenAt ?? .distantFuture) }
+    }
+
     public var earliestActiveReminder: ReminderItem? {
         reminders
             .filter { $0.status == .active && $0.helpStartChosenAt == nil }
@@ -193,9 +199,11 @@ public final class TimerEngine {
         let resolvedTarget: Date
         let resolvedDuration: Int
         if let targetDate {
-            let delta = Int(targetDate.timeIntervalSince(now).rounded())
+            let earliestTarget = now.addingTimeInterval(5)
+            let latestTarget = now.addingTimeInterval(TimeInterval(Self.maxDurationSeconds))
+            resolvedTarget = min(max(earliestTarget, targetDate), latestTarget)
+            let delta = Int(resolvedTarget.timeIntervalSince(now).rounded())
             resolvedDuration = max(5, min(Self.maxDurationSeconds, delta))
-            resolvedTarget = max(now.addingTimeInterval(5), targetDate)
         } else {
             resolvedDuration = max(5, min(Self.maxDurationSeconds, durationSeconds))
             resolvedTarget = now.addingTimeInterval(TimeInterval(resolvedDuration))
@@ -415,16 +423,28 @@ public final class TimerEngine {
         let detail: String
 
         if item.status == .active {
-            let rem = max(1, item.targetDate.timeIntervalSince(now))
+            let rem: TimeInterval
+            if item.helpStartChosenAt != nil {
+                rem = item.helpStartRemainingSeconds(at: now) ?? 0
+            } else {
+                rem = max(1, item.targetDate.timeIntervalSince(now))
+            }
             item.pausedRemainingSeconds = rem
             item.status = .paused
             logKind = .paused
             detail = "Paused with \(ReminderItem.formatDuration(Int(rem.rounded()))) remaining"
         } else if item.status == .paused {
-            let rem = max(1, item.pausedRemainingSeconds ?? TimeInterval(item.durationSeconds))
-            item.targetDate = now.addingTimeInterval(rem)
+            let rem = max(0, item.pausedRemainingSeconds ?? TimeInterval(item.durationSeconds))
+            if let helpStartChosenAt = item.helpStartChosenAt {
+                if rem > 0 {
+                    item.helpStartChosenAt = now.addingTimeInterval(rem - ReminderItem.helpStartDurationSeconds)
+                } else {
+                    item.helpStartChosenAt = helpStartChosenAt
+                }
+            } else {
+                item.targetDate = now.addingTimeInterval(max(1, rem))
+            }
             item.pausedRemainingSeconds = nil
-            item.helpStartChosenAt = nil
             item.status = .active
             logKind = .resumed
             detail = "Resumed; ends \(item.formattedTargetDate(relativeTo: now))"
@@ -806,6 +826,7 @@ public final class TimerEngine {
     private func applyExternalTargetDate(_ newDate: Date, onto item: inout ReminderItem, now: Date) {
         guard item.status != .paused else { return }
         item.targetDate = newDate
+        item.helpStartChosenAt = nil
         if newDate > now {
             let secs = max(10, min(Self.maxDurationSeconds, Int(newDate.timeIntervalSince(now).rounded())))
             item.durationSeconds = secs
