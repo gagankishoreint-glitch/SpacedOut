@@ -39,19 +39,38 @@ struct ReminderRowView: View {
 
             VStack(spacing: 8) {
                 HStack(spacing: 11) {
-                    if isHelpStarted {
+                    if isHelpStarted && isQuietCountdown {
+                        Button(action: onTogglePause) {
+                            ZStack {
+                                Circle().stroke(ringColor.opacity(0.20), lineWidth: 2.5)
+                                Circle()
+                                    .trim(from: 0, to: progress)
+                                    .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(0.55), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                                    .font(.system(size: 8, weight: .semibold))
+                                    .foregroundStyle(isPaused ? ringColor : SpacedTheme.inkMuted(for: colorScheme))
+                            }
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(isPaused ? "Resume quiet-start countdown" : "Pause quiet-start countdown")
+                        .accessibilityLabel(isPaused ? "Resume quiet-start countdown" : "Pause quiet-start countdown")
+                        .accessibilityHint(isPaused ? "Continues the frozen countdown" : "Freezes the remaining quiet-start time")
+                    } else if isHelpStarted {
                         ZStack {
                             Circle().stroke(SpacedTheme.inkMuted(for: colorScheme).opacity(0.18), lineWidth: 2.5)
                             Circle()
                                 .trim(from: 0, to: progress)
-                                .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(isQuietCountdown ? 0.55 : 0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
-                            Image(systemName: isQuietCountdown ? "play.fill" : "checkmark")
+                            Image(systemName: "checkmark")
                                 .font(.system(size: 8, weight: .semibold))
                                 .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                         }
                         .frame(width: 28, height: 28)
-                        .help(isQuietCountdown ? "Quiet two-minute start" : "In progress")
+                        .help("In progress")
                     } else {
                         Button(action: onTogglePause) {
                             ZStack {
@@ -115,7 +134,7 @@ struct ReminderRowView: View {
 
                         HStack(spacing: 5) {
                             if isPaused {
-                                Text("Paused")
+                                Text(isHelpStarted ? (isQuietCountdown ? "Paused · Quiet start" : "Paused · In progress") : "Paused")
                                     .foregroundStyle(SpacedTheme.urgencyAmber(for: colorScheme))
                             } else if isHelpStarted {
                                 Text(isQuietCountdown ? "In progress soon" : "In progress")

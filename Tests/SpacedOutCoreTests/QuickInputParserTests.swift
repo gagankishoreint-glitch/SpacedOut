@@ -137,6 +137,40 @@ final class QuickInputParserTests: XCTestCase {
         }
     }
 
+    func test_B9_farFutureCalendarDateUsesConfiguredFallback() {
+        let now = makeDate(year: 2026, month: 1, day: 1, hour: 9, minute: 0)
+        let input = "2027-12-31 09:00 long-range plan"
+        let parsed = QuickInputParser.parse(
+            input,
+            now: now,
+            fallbackDurationSeconds: 600,
+            calendar: fixedCalendar
+        )
+
+        XCTAssertEqual(parsed.title, input)
+        XCTAssertEqual(parsed.target, .duration(seconds: 600))
+        XCTAssertFalse(parsed.matchedExplicitTime)
+    }
+
+    func testISODateAcceptsLeapDayAndRejectsNonLeapDay() {
+        let leapNow = makeDate(year: 2024, month: 2, day: 1, hour: 10, minute: 0)
+        let leap = QuickInputParser.parse("2024-02-29 09:00 leap day", now: leapNow, calendar: fixedCalendar)
+        XCTAssertEqual(
+            leap.target,
+            .clockTime(
+                targetDate: makeDate(year: 2024, month: 2, day: 29, hour: 9, minute: 0),
+                secondsFromNow: Int(makeDate(year: 2024, month: 2, day: 29, hour: 9, minute: 0).timeIntervalSince(leapNow))
+            )
+        )
+
+        let nonLeapNow = makeDate(year: 2025, month: 2, day: 1, hour: 10, minute: 0)
+        let invalidInput = "2025-02-29 09:00 invalid leap day"
+        let invalid = QuickInputParser.parse(invalidInput, now: nonLeapNow, calendar: fixedCalendar)
+        XCTAssertEqual(invalid.title, invalidInput)
+        XCTAssertEqual(invalid.target, .duration(seconds: 15 * 60))
+        XCTAssertFalse(invalid.matchedExplicitTime)
+    }
+
     func testNearDeadlineClockTimeUsesShortDelayAndHugeDurationFallsBackSafely() {
         let now = makeDate(hour: 10, minute: 0)
         let near = QuickInputParser.parse("at 10:00", now: now, calendar: fixedCalendar)
