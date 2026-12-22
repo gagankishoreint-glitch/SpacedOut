@@ -76,10 +76,8 @@ final class TimerEngineTests: XCTestCase {
             targetDate: farFutureTarget
         )
 
-        XCTExpectFailure("B9: a far-future target and duration should clamp consistently to 365 days") {
-            XCTAssertEqual(reminder.targetDate.timeIntervalSince1970, maximumTarget.timeIntervalSince1970, accuracy: 0.01)
-            XCTAssertEqual(reminder.durationSeconds, 365 * 86_400)
-        }
+        XCTAssertEqual(reminder.targetDate.timeIntervalSince1970, maximumTarget.timeIntervalSince1970, accuracy: 0.01)
+        XCTAssertEqual(reminder.durationSeconds, 365 * 86_400)
     }
 
     func testQuickInputEngineUsesSameExplicitLocaleAsParserPreview() {
@@ -452,9 +450,7 @@ final class TimerEngineTests: XCTestCase {
         clock.advance(by: 3)
         let dueAlerts = engine.evaluateDueReminders()
 
-        XCTExpectFailure("B4: resuming during help-start should preserve the quiet countdown without immediately firing a due alert") {
-            XCTAssertTrue(dueAlerts.isEmpty)
-        }
+        XCTAssertTrue(dueAlerts.isEmpty)
     }
 
     func testPausedQuietStartDoesNotBlockUnrelatedDueReminder() {
@@ -481,7 +477,6 @@ final class TimerEngineTests: XCTestCase {
     }
 
     func test_B3_externalRescheduleDuringHelpStartIsApplied() async throws {
-        let failureReason = "B3: external reschedule during help-start must clear it so the new time alerts"
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let mockSync = MockSyncProvider()
@@ -507,14 +502,12 @@ final class TimerEngineTests: XCTestCase {
 
         let updated = engine.reminders.first { $0.id == reminder.id }
         XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
-        XCTExpectFailure(failureReason) {
-            XCTAssertNil(updated?.helpStartChosenAt)
+        XCTAssertNil(updated?.helpStartChosenAt)
 
-            // Verify the user-visible behavior: the externally rescheduled reminder alerts at its new due time.
-            clock.advance(by: externalTarget.timeIntervalSince(clock.now) + 1)
-            let dueReminders = engine.evaluateDueReminders()
-            XCTAssertTrue(dueReminders.contains { $0.id == reminder.id })
-        }
+        // Verify the user-visible behavior: the externally rescheduled reminder alerts at its new due time.
+        clock.advance(by: externalTarget.timeIntervalSince(clock.now) + 1)
+        let dueReminders = engine.evaluateDueReminders()
+        XCTAssertTrue(dueReminders.contains { $0.id == reminder.id })
     }
 
     func test_B3_externalDueRescheduleClearsHelpStartAndTriggers() async {

@@ -130,11 +130,9 @@ final class QuickInputParserTests: XCTestCase {
         let parsed = QuickInputParser.parse(input, now: now, calendar: fixedCalendar)
         let fallback = QuickInputParser.parse("baseline", now: now, calendar: fixedCalendar).effectiveDurationSeconds
 
-        XCTExpectFailure("B8: invalid ISO calendar dates should be rejected instead of rolling into another month") {
-            XCTAssertEqual(parsed.title, input)
-            XCTAssertEqual(parsed.target, .duration(seconds: fallback))
-            XCTAssertFalse(parsed.matchedExplicitTime)
-        }
+        XCTAssertEqual(parsed.title, input)
+        XCTAssertEqual(parsed.target, .duration(seconds: fallback))
+        XCTAssertFalse(parsed.matchedExplicitTime)
     }
 
     func test_B9_farFutureCalendarDateUsesConfiguredFallback() {
