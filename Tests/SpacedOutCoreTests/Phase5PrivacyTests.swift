@@ -57,6 +57,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertTrue(ics.contains("SUMMARY:[Dismissed] C"))
     }
 
+    @MainActor
     func test_icsWithoutTitlesContainsNoTitleText() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let clock = MutableTestClock()
@@ -80,6 +81,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertTrue(ics.contains("Tax form"))
     }
 
+    @MainActor
     func test_activityLogCanOmitTitlesWithoutChangingLineCount() {
         let engine = TimerEngine(clock: MutableTestClock(), store: InMemoryStateStore())
         _ = engine.createReminder(title: "Private project name", durationSeconds: 300)
@@ -136,6 +138,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertEqual(result.removedActivityCount, 1)
     }
 
+    @MainActor
     func test_retentionNeverRemovesOpenReminders() {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
@@ -145,10 +148,12 @@ final class Phase5PrivacyTests: XCTestCase {
         clock.advance(by: 400 * 86_400)
         _ = engine.evaluateDueReminders()
 
-        XCTAssertEqual(engine.applyRetention(), 0)
+        // The open reminder remains; its old activity-log event is eligible for retention.
+        XCTAssertEqual(engine.applyRetention(), 1)
         XCTAssertEqual(engine.reminders.map(\.title), ["Still open"])
     }
 
+    @MainActor
     func test_retentionAppliedAtLaunchKeepsRecentOutcomes() {
         let clock = MutableTestClock()
         let base = clock.now
@@ -169,6 +174,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertEqual(engine.settings.dataRetention, .days30)
     }
 
+    @MainActor
     func test_keepForeverPreservesOldHistoryAcrossLaunch() {
         let clock = MutableTestClock()
         let old = historyEntry(title: "Old", outcome: .completed, actual: 600, finishedAt: clock.now.addingTimeInterval(-900 * 86_400))
@@ -179,6 +185,7 @@ final class Phase5PrivacyTests: XCTestCase {
 
     // MARK: Deletion (B, D)
 
+    @MainActor
     func test_resetEverythingClearsLocalDataAndRestoresDefaults() {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
@@ -199,6 +206,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertEqual(engine.settings.dataRetention, .keepForever)
     }
 
+    @MainActor
     func test_resetEverythingRemovesDamagedFileBackups() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -299,6 +307,7 @@ final class Phase5PrivacyTests: XCTestCase {
 
     // MARK: Metric definitions (C)
 
+    @MainActor
     func test_recordedMinutesSumWholeSecondsInsteadOfRoundingEachEntryUp() {
         let clock = MutableTestClock()
         let state = PersistedState(history: [
@@ -313,6 +322,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertEqual(stats.totalElapsedMinutes, 0)
     }
 
+    @MainActor
     func test_skippedAndDismissedEntriesNeverCountAsCompletedTime() {
         let clock = MutableTestClock()
         let state = PersistedState(history: [
@@ -330,6 +340,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertEqual(stats.totalElapsedMinutes, 10)
     }
 
+    @MainActor
     func test_entriesFromOtherDaysAreExcludedFromToday() {
         let clock = MutableTestClock()
         let state = PersistedState(history: [
@@ -366,6 +377,7 @@ final class Phase5PrivacyTests: XCTestCase {
         XCTAssertFalse(InsightsMetrics.todayMetrics(stats).contains { $0.title.lowercased().contains("focus") })
     }
 
+    @MainActor
     func test_omitTitlesAlsoRedactsTitleChangeNotesInActivityLogDetails() {
         let edit = ActivityLogEntry(
             timestamp: Date(timeIntervalSince1970: 1_700_000_000),

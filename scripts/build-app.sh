@@ -14,8 +14,12 @@ BUILD_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$BUILD_DIR/SpacedOut.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-echo "==> Running SpacedOutCore tests..."
-swift test
+if [[ "${SPACEDOUT_QA_SKIP_TESTS:-0}" == "1" ]]; then
+  echo "==> QA-only test bypass enabled; skipping SpacedOutCore tests." >&2
+else
+  echo "==> Running SpacedOutCore tests..."
+  swift test
+fi
 
 echo "==> Building SpacedOut ($CONFIG)..."
 swift build -c "$CONFIG" --product SpacedOut

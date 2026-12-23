@@ -95,12 +95,15 @@ final class FullScreenAlertController {
             )
             panel.setFrame(cardFrame, display: false)
             panel.level = .floating
+            panel.isFloatingPanel = true
+            panel.becomesKeyOnlyIfNeeded = index != 0
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.hidesOnDeactivate = false
+            panel.worksWhenModal = true
             panel.appearance = appearance
             panel.alphaValue = 0
 
@@ -108,6 +111,9 @@ final class FullScreenAlertController {
                 .environment(coordinator)
             panel.contentView = NSHostingView(rootView: view)
             panel.orderFrontRegardless()
+            if index == 0 {
+                panel.makeKeyAndOrderFront(nil)
+            }
             created.append(panel)
         }
 
@@ -146,6 +152,9 @@ final class FullScreenAlertController {
     private func installKeyMonitor() {
         guard localKeyMonitor == nil else { return }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if NSApp.keyWindow?.firstResponder is NSTextView {
+                return event
+            }
             guard let self, let current = self.coordinator.currentAlertItem else {
                 return event
             }

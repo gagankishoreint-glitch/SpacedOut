@@ -198,7 +198,7 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [snoozed.id])
         engine.snoozeReminder(id: snoozed.id, addedSeconds: 5)
         XCTAssertTrue(engine.triggeredQueue.isEmpty)
-        clock.advance(by: 5)
+        clock.advance(by: 10) // Snooze has a 10-second minimum.
         XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [snoozed.id])
         engine.skipReminder(id: snoozed.id)
         XCTAssertEqual(engine.history.first(where: { $0.title == "Snooze then skip" })?.outcome, .skipped)
