@@ -185,7 +185,22 @@ public enum QuickInputParser {
     private static func extractCalendarDateTime(from input: String, now: Date, calendar: Calendar, locale: Locale) -> ParsedReminderInput? {
         let timeClause = #"(?:(?:at)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"#
 
-        // 1. ISO / numeric date + time: "2026-11-25 14:30" or "11/25 at 4:30pm"
+        // 1. ISO date-only input defaults to 9:00 AM, matching bare calendar-date scheduling.
+        // Keep the date strict: invalid calendar components must not roll into another month.
+        let isoDateOnlyPattern = #"(?:^|\s)(?:on\s+)?(\d{4})-(\d{1,2})-(\d{1,2})(?=\s|$)"#
+        if let match = firstRegexMatch(isoDateOnlyPattern, in: input),
+           let y = intGroup(1, match, input), let m = intGroup(2, match, input), let d = intGroup(3, match, input) {
+            var comps = DateComponents(year: y, month: m, day: d, hour: 9, minute: 0, second: 0)
+            comps.calendar = calendar
+            if let date = calendar.date(from: comps) {
+                let roundTrip = calendar.dateComponents([.year, .month, .day], from: date)
+                if roundTrip.year == y, roundTrip.month == m, roundTrip.day == d, date.timeIntervalSince(now) > 5 {
+                    return buildDateMatch(input: input, match: match, targetDate: date, now: now)
+                }
+            }
+        }
+
+        // 2. ISO / numeric date + time: "2026-11-25 14:30" or "11/25 at 4:30pm"
         let isoPattern = #"(?:^|\s)(?:on\s+)?(\d{4})-(\d{1,2})-(\d{1,2})\s+"# + timeClause + #"(?=\s|$)"#
         if let match = firstRegexMatch(isoPattern, in: input),
            let y = intGroup(1, match, input), let m = intGroup(2, match, input), let d = intGroup(3, match, input),

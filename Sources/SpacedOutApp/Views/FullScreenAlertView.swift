@@ -9,6 +9,15 @@ struct FullScreenAlertView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var pulseExpanded = false
+    @State private var completionResponse = ""
+    @State private var completedThrough = ""
+    @State private var remainingWork = ""
+    @State private var learned = ""
+    @State private var nextAdjustment = ""
+    @State private var showProgressFields = false
+    @State private var responseAccepted = false
+    @State private var responseError: String?
+    @FocusState private var responseFocused: Bool
 
     private var effectiveColorScheme: ColorScheme {
         switch coordinator.engine.settings.themeMode {
@@ -29,11 +38,10 @@ struct FullScreenAlertView: View {
         let item = coordinator.currentAlertItem
         let startState = item?.startState(at: now) ?? .notStarted
         let isQuietCountdown = startState == .quietCountdown
-        let scheme = effectiveColorScheme
-        let accent = SpacedTheme.accent(item?.accent ?? .mint, scheme: scheme)
-        let inkPrimary = SpacedTheme.inkPrimary(for: scheme)
-        let inkSecondary = SpacedTheme.inkSecondary(for: scheme)
-        let inkMuted = SpacedTheme.inkMuted(for: scheme)
+        let accent = Color.accentColor
+        let inkPrimary = Color.primary
+        let inkSecondary = Color.secondary
+        let inkMuted = Color(nsColor: .tertiaryLabelColor)
 
         ZStack {
             VisualEffectView(
@@ -43,32 +51,21 @@ struct FullScreenAlertView: View {
             )
             .allowsHitTesting(false)
 
-            (scheme == .dark
-                ? Color(red: 0.03, green: 0.08, blue: 0.06).opacity(isQuietCountdown ? 0.42 : 0.68)
-                : Color(red: 0.88, green: 0.98, blue: 0.92).opacity(isQuietCountdown ? 0.42 : 0.62))
+            Color(nsColor: .windowBackgroundColor)
+                .opacity(isQuietCountdown ? 0.88 : 0.94)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
 
             if let item {
-                VStack(spacing: 28) {
+                VStack(spacing: 24) {
                     Spacer()
 
-                    ZStack {
-                        Circle()
-                            .stroke(accent.opacity(0.20), lineWidth: 2)
-                            .frame(width: 112, height: 112)
-                            .scaleEffect(pulseExpanded ? 1.18 : 0.94)
-                            .opacity(pulseExpanded ? 0.15 : 0.65)
-
-                        Circle()
-                            .fill(accent.opacity(scheme == .dark ? 0.18 : 0.14))
-                            .frame(width: 80, height: 80)
-                            .overlay(
-                                Circle().stroke(accent.opacity(0.35), lineWidth: 1.5)
-                            )
-
-                        BrandLogoMark(size: 40, color: accent)
-                    }
+                    Image(systemName: "timer")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 56, height: 56)
+                        .background(Circle().fill(accent.opacity(0.14)))
+                        .overlay(Circle().stroke(accent.opacity(0.35), lineWidth: 1))
                     .onAppear {
                         guard !reduceMotion else { return }
                         withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
@@ -93,12 +90,13 @@ struct FullScreenAlertView: View {
                                 .foregroundStyle(inkSecondary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(SpacedTheme.chipSurface(for: scheme)))
+                                .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
                         }
                     }
 
                     Text(item.hasFirstStep ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
-                        .font(.system(size: 42, weight: .semibold, design: .rounded))
+                        .font(.largeTitle)
+                        .fontWeight(.semibold)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(inkPrimary)
                         .frame(maxWidth: 680)
@@ -160,7 +158,7 @@ struct FullScreenAlertView: View {
                                 Text("Planned \(ReminderItem.formatDuration(item.durationSeconds))")
                                 Text("·")
                                 Text(elapsedOverdue == "00:00" ? "Due now" : "\(elapsedOverdue) overdue")
-                                    .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                                    .foregroundStyle(Color.red)
                             }
                             .font(.system(size: 15, weight: .medium))
                             .monospacedDigit()
@@ -171,13 +169,17 @@ struct FullScreenAlertView: View {
                     if let persistenceError = coordinator.engine.lastPersistenceError {
                         Text("Could not save this action: \(persistenceError)")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(SpacedTheme.overdueCoral(for: scheme))
+                            .foregroundStyle(Color.red)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 680)
                     }
 
                     VStack(spacing: 14) {
-                        if isQuietCountdown {
+                        if coordinator.testPreviewReminder != nil && isPrimaryDisplay {
+                            completionConfirmation(item: item)
+                        } else if coordinator.testPreviewReminder != nil {
+                            EmptyView()
+                        } else if isQuietCountdown {
                             HStack(spacing: 12) {
                                 Button {
                                     coordinator.togglePause(id: item.id)
@@ -209,19 +211,10 @@ struct FullScreenAlertView: View {
                             Button {
                                 coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
                             } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "play.fill")
-                                    Text("Start 2 min")
-                                }
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Color.white)
-                                .padding(.horizontal, 34)
-                                .padding(.vertical, 13)
-                                .background(Capsule().fill(accent))
-                                .shadow(color: accent.opacity(0.28), radius: 12, y: 4)
+                                Label("Start 2 min", systemImage: "play.fill")
                             }
-                            .buttonStyle(.plain)
-                            .contentShape(Capsule())
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
                             .disabled(!coordinator.engine.quietStartQueue.isEmpty)
 
                             Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
@@ -239,19 +232,10 @@ struct FullScreenAlertView: View {
                             Button {
                                 coordinator.resolveAlert(id: item.id, action: .complete)
                             } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                    Text("Complete")
-                                }
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Color.white)
-                                .padding(.horizontal, 34)
-                                .padding(.vertical, 13)
-                                .background(Capsule().fill(accent))
-                                .shadow(color: accent.opacity(0.28), radius: 12, y: 4)
+                                Label("Complete", systemImage: "checkmark.circle.fill")
                             }
-                            .buttonStyle(.plain)
-                            .contentShape(Capsule())
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
                         }
 
                         if !isQuietCountdown {
@@ -260,12 +244,8 @@ struct FullScreenAlertView: View {
                                     Button("+\(seconds / 60)m") {
                                         coordinator.resolveAlert(id: item.id, action: .snooze(seconds: seconds))
                                     }
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(inkMuted)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(Capsule().fill(SpacedTheme.chipSurface(for: scheme).opacity(0.65)))
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
                                 }
                             }
                         }
@@ -275,9 +255,11 @@ struct FullScreenAlertView: View {
                     Spacer()
 
                     if isPrimaryDisplay {
-                        Text(isQuietCountdown
-                            ? "Return / Enter to Complete · available after 1 second"
-                            : (coordinator.offersQuietStart(for: item) ? "Return / Enter to Start 2 min · available after 1 second" : "Return / Enter to Complete · available after 1 second"))
+                        Text(coordinator.testPreviewReminder != nil
+                            ? "Type finished or not finished · Return to continue"
+                            : (isQuietCountdown
+                                ? "Return / Enter to Complete · available after 1 second"
+                                : (coordinator.offersQuietStart(for: item) ? "Return / Enter to Start 2 min · available after 1 second" : "Return / Enter to Complete · available after 1 second")))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(inkMuted)
                             .padding(.bottom, 26)
@@ -287,5 +269,168 @@ struct FullScreenAlertView: View {
             }
         }
         .preferredColorScheme(SpacedTheme.colorScheme(for: coordinator.engine.settings.themeMode))
+    }
+
+    @ViewBuilder
+    private func completionConfirmation(item: ReminderItem) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Before leaving, confirm your progress")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.primary)
+
+            Text("Type “finished” or “not finished”. The alert stays in place until you respond.")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.secondary)
+
+            HStack(spacing: 8) {
+                TextField("finished or not finished", text: $completionResponse)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($responseFocused)
+                    .onSubmit {
+                        submitCompletionResponse()
+                    }
+
+                Button("Continue") {
+                    submitCompletionResponse()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(completionResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let responseError {
+                Text(responseError)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.red)
+            }
+
+            if let focusError = coordinator.focusAccountabilityError {
+                Text(focusError)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.red)
+            }
+
+            if showProgressFields {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Where did you stop?", text: $completedThrough)
+                        .textFieldStyle(.roundedBorder)
+
+                    TextField("What remains?", text: $remainingWork)
+                        .textFieldStyle(.roundedBorder)
+
+                    TextField("What did you learn?", text: $learned)
+                        .textFieldStyle(.roundedBorder)
+
+                    TextField("What will you change next time?", text: $nextAdjustment)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button("Save progress") {
+                        saveProgress(item: item)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(
+                        completedThrough.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || remainingWork.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || learned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || nextAdjustment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                }
+            } else if responseAccepted {
+                TextField("What did you learn?", text: $learned)
+                    .textFieldStyle(.roundedBorder)
+
+                TextField("What will you change next time?", text: $nextAdjustment)
+                    .textFieldStyle(.roundedBorder)
+
+                Button("Complete") {
+                    coordinator.completeFocusPreview(
+                        learned: learned,
+                        nextAdjustment: nextAdjustment
+                    )
+                    coordinator.resolveAlert(id: item.id, action: .complete)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(
+                    learned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || nextAdjustment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 520)
+        .background(
+            .regularMaterial,
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .onAppear {
+            resetCompletionConfirmation()
+            Task { @MainActor in
+                responseFocused = true
+            }
+        }
+        .onChange(of: item.id) { _, _ in
+            resetCompletionConfirmation()
+        }
+    }
+
+    private func submitCompletionResponse() {
+        let normalized = completionResponse
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard !normalized.isEmpty else {
+            responseError = "Type finished or not finished."
+            return
+        }
+
+        if normalized.contains("not finished")
+            || normalized.contains("partial")
+            || normalized.contains("blocked") {
+            responseAccepted = false
+            showProgressFields = true
+            responseError = "Tell us where you stopped and what remains."
+            return
+        }
+
+        if normalized.contains("finished") {
+            responseAccepted = true
+            showProgressFields = false
+            responseError = nil
+            return
+        }
+
+        responseAccepted = false
+        showProgressFields = false
+        responseError = "Type finished or not finished."
+    }
+
+    private func saveProgress(item: ReminderItem) {
+        let completed = completedThrough.trimmingCharacters(in: .whitespacesAndNewlines)
+        let remaining = remainingWork.trimmingCharacters(in: .whitespacesAndNewlines)
+        let learnedText = learned.trimmingCharacters(in: .whitespacesAndNewlines)
+        let adjustmentText = nextAdjustment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !completed.isEmpty,
+              !remaining.isEmpty,
+              !learnedText.isEmpty,
+              !adjustmentText.isEmpty else {
+            responseError = "Add where you stopped, what remains, what you learned, and your next adjustment."
+            return
+        }
+        coordinator.saveFocusPreviewProgress(
+            completedThrough: completed,
+            remaining: remaining,
+            learned: learnedText,
+            nextAdjustment: adjustmentText
+        )
+        coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
+    }
+
+    private func resetCompletionConfirmation() {
+        completionResponse = ""
+        completedThrough = ""
+        remainingWork = ""
+        learned = ""
+        nextAdjustment = ""
+        showProgressFields = false
+        responseAccepted = false
+        responseError = nil
     }
 }

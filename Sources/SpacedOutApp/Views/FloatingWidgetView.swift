@@ -35,6 +35,14 @@ struct FloatingWidgetView: View {
         CGFloat(coordinator.engine.settings.widgetScale.width)
     }
 
+    private var isCompactWidget: Bool {
+        coordinator.engine.settings.widgetScale == .compact
+    }
+
+    private var isExpandedWidget: Bool {
+        !isCompactWidget
+    }
+
     private var glassOpacity: Double {
         min(1.0, max(0.15, coordinator.engine.settings.widgetOpacity))
     }
@@ -48,14 +56,14 @@ struct FloatingWidgetView: View {
 
     var body: some View {
         let scheme = effectiveColorScheme
-        let inkPrimary = SpacedTheme.inkPrimary(for: scheme)
-        let inkSecondary = SpacedTheme.inkSecondary(for: scheme)
-        let inkMuted = SpacedTheme.inkMuted(for: scheme)
-        let accent = SpacedTheme.accent(.mint, scheme: scheme)
+        let inkPrimary = SpacedTheme.widgetInkPrimary(for: scheme)
+        let inkSecondary = SpacedTheme.widgetInkSecondary(for: scheme)
+        let inkMuted = SpacedTheme.widgetInkMuted(for: scheme)
+        let accent = SpacedTheme.widgetAccent(for: scheme)
         let activeList = coordinator.engine.activeOrPausedReminders
         let overdueList = coordinator.engine.triggeredQueue
 
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 12) {
             headerBar(
                 scheme: scheme,
                 inkPrimary: inkPrimary,
@@ -90,45 +98,61 @@ struct FloatingWidgetView: View {
                 accent: accent
             )
 
-            if !overdueList.isEmpty {
-                triggeredRemindersSection(overdueList, scheme: scheme)
-            }
-
-            if coordinator.isDialExpanded {
-                HStack {
-                    Spacer()
-                    TactileDialView(
-                        minutes: Binding(
-                            get: { coordinator.selectedDialMinutes },
-                            set: { coordinator.selectedDialMinutes = $0 }
-                        ),
-                        onMinuteTick: {
-                            coordinator.soundHaptics.performHaptic(
-                                .alignment,
-                                enabled: coordinator.engine.settings.hapticsEnabled
-                            )
-                        },
-                        onStartTapped: {
-                            submitFromDial()
+            if !overdueList.isEmpty || coordinator.isDialExpanded || !activeList.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !overdueList.isEmpty {
+                            triggeredRemindersSection(overdueList, scheme: scheme)
                         }
-                    )
-                    Spacer()
+
+                        if coordinator.isDialExpanded {
+                            HStack {
+                                Spacer()
+                                TactileDialView(
+                                    minutes: Binding(
+                                        get: { coordinator.selectedDialMinutes },
+                                        set: { coordinator.selectedDialMinutes = $0 }
+                                    ),
+                                    onMinuteTick: {
+                                        coordinator.soundHaptics.performHaptic(
+                                            .alignment,
+                                            enabled: coordinator.engine.settings.hapticsEnabled
+                                        )
+                                    },
+                                    onStartTapped: {
+                                        submitFromDial()
+                                    }
+                                )
+                                Spacer()
+                            }
+                            .padding(.vertical, 2)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                        }
+
+                        if !activeList.isEmpty {
+                            todaySections(activeList)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 2)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                .scrollIndicators(.visible)
+                .frame(maxHeight: 420)
+                .onHover { hovering in
+                    if hovering {
+                        coordinator.ensureActivePanelKey()
+                    }
+                }
             }
 
-            if activeList.isEmpty && overdueList.isEmpty {
+            if activeList.isEmpty && overdueList.isEmpty && !coordinator.isDialExpanded {
                 idleFooter(
                     scheme: scheme,
                     inkMuted: inkMuted,
                     accent: accent
                 )
-            } else if !activeList.isEmpty {
-                todaySections(activeList)
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(width: widgetWidth)
         .fixedSize(horizontal: false, vertical: true)
         .background {
@@ -187,8 +211,8 @@ struct FloatingWidgetView: View {
         accent: Color,
         activeCount: Int
     ) -> some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 6) {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
                 BrandLogoMark(
                     size: 16,
                     color: coordinator.engine.settings.presentationSafeMode
@@ -197,7 +221,7 @@ struct FloatingWidgetView: View {
                 )
 
                 Text("SpacedOut")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(inkPrimary)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -221,9 +245,6 @@ struct FloatingWidgetView: View {
                 tint: coordinator.engine.settings.presentationSafeMode
                     ? SpacedTheme.urgencyAmber(for: scheme)
                     : inkMuted,
-                isActive: coordinator.engine.settings.presentationSafeMode,
-                scheme: scheme,
-                glassOpacity: glassOpacity,
                 helpText: coordinator.engine.settings.presentationSafeMode
                     ? "Safe Mode On: Use banners without opening the widget"
                     : "Safe Mode Off: Show the floating widget when reminders are due"
@@ -234,9 +255,6 @@ struct FloatingWidgetView: View {
             HeaderIconButton(
                 systemName: coordinator.isDialExpanded ? "dial.medium.fill" : "dial.medium",
                 tint: coordinator.isDialExpanded ? accent : inkMuted,
-                isActive: coordinator.isDialExpanded,
-                scheme: scheme,
-                glassOpacity: glassOpacity,
                 helpText: coordinator.isDialExpanded ? "Hide rotary dial" : "Show rotary dial (1–99m)"
             ) {
                 withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
@@ -247,9 +265,6 @@ struct FloatingWidgetView: View {
             HeaderIconButton(
                 systemName: "clock.arrow.circlepath",
                 tint: inkMuted,
-                isActive: false,
-                scheme: scheme,
-                glassOpacity: glassOpacity,
                 helpText: "Task History & Activity Log"
             ) {
                 coordinator.openHistoryWindow()
@@ -258,9 +273,6 @@ struct FloatingWidgetView: View {
             HeaderIconButton(
                 systemName: "gearshape",
                 tint: inkMuted,
-                isActive: false,
-                scheme: scheme,
-                glassOpacity: glassOpacity,
                 helpText: "Settings"
             ) {
                 coordinator.openSettingsWindow()
@@ -270,9 +282,6 @@ struct FloatingWidgetView: View {
                 HeaderIconButton(
                     systemName: "minus",
                     tint: inkMuted,
-                    isActive: false,
-                    scheme: scheme,
-                    glassOpacity: glassOpacity,
                     helpText: "Hide widget (\(coordinator.engine.settings.globalShortcut.displayString))"
                 ) {
                     coordinator.hideFloatingWidget()
@@ -283,7 +292,7 @@ struct FloatingWidgetView: View {
 
     @ViewBuilder
     private func preAlertBanner(_ item: ReminderItem, scheme: ColorScheme) -> some View {
-        let amber = SpacedTheme.urgencyAmber(for: scheme)
+        let amber = SpacedTheme.widgetCaution(for: scheme)
         TimelineView(.periodic(from: .now, by: timerRefreshInterval)) { context in
             let secs = max(1, Int(ceil(item.remainingSeconds(at: context.date))))
             HStack(spacing: 8) {
@@ -294,7 +303,7 @@ struct FloatingWidgetView: View {
                 Text("\(item.displayTitle) in \(secs)s")
                     .font(.system(size: 11.5, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(SpacedTheme.inkPrimary(for: scheme))
+                    .foregroundStyle(SpacedTheme.widgetInkPrimary(for: scheme))
                     .lineLimit(1)
 
                 Spacer()
@@ -317,11 +326,11 @@ struct FloatingWidgetView: View {
                 } label: {
                     Text("Complete")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(SpacedTheme.accent(.mint, scheme: scheme))
+                        .foregroundStyle(SpacedTheme.widgetAccentStrong(for: scheme))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3.5)
                         .background(
-                            Capsule().fill(SpacedTheme.accent(.mint, scheme: scheme).opacity(0.14))
+                            Capsule()                            .fill(SpacedTheme.widgetAccent(for: scheme).opacity(0.16))
                         )
                 }
                 .buttonStyle(.plain)
@@ -351,12 +360,12 @@ struct FloatingWidgetView: View {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 TextField(
                     "Remind me… tea 4m, tomorrow 9am",
                     text: $inputText
                 )
-                .textFieldStyle(.plain)
+                .textFieldStyle(.roundedBorder)
                 .font(.system(size: 13))
                 .foregroundStyle(inkPrimary)
                 .focused($isInputFocused)
@@ -372,17 +381,10 @@ struct FloatingWidgetView: View {
                     Image(systemName: "calendar")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(showCalendarPopover ? accent : inkMuted)
-                        .frame(width: 24, height: 24)
-                        .background(
-                            Circle().fill(
-                                showCalendarPopover
-                                    ? accent.opacity(0.14)
-                                    : SpacedTheme.chipSurface(for: scheme, glassOpacity: glassOpacity)
-                            )
-                        )
                 }
-                .buttonStyle(.plain)
-                .contentShape(Circle())
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .frame(width: 28, height: 28)
                 .help("Schedule on calendar")
                 .accessibilityLabel("Schedule on calendar")
                 .popover(isPresented: $showCalendarPopover, arrowEdge: .bottom) {
@@ -411,28 +413,16 @@ struct FloatingWidgetView: View {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 20))
                         .foregroundStyle(accent)
-                        .frame(width: 26, height: 26)
                 }
-                .buttonStyle(.plain)
-                .contentShape(Circle())
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .frame(width: 28, height: 28)
                 .help("Start reminder (Return)")
                 .accessibilityLabel("Start reminder")
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(SpacedTheme.cardSurface(for: scheme, glassOpacity: glassOpacity))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(
-                        isInputFocused
-                            ? accent.opacity(0.65)
-                            : SpacedTheme.hairlineBorder(for: scheme, glassOpacity: glassOpacity),
-                        lineWidth: 1
-                    )
-            )
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .frame(minHeight: 36)
 
             if !trimmed.isEmpty {
                 let parsed = QuickInputParser.parse(
@@ -512,13 +502,10 @@ struct FloatingWidgetView: View {
         inkPrimary: Color,
         accent: Color
     ) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(coordinator.engine.settings.quickPresetsMinutes, id: \.self) { mins in
                 PresetChipButton(
-                    label: "\(mins)m",
-                    scheme: scheme,
-                    inkPrimary: inkPrimary,
-                    glassOpacity: glassOpacity
+                    label: "\(mins)m"
                 ) {
                     submitPreset(minutes: mins)
                 }
@@ -541,19 +528,9 @@ struct FloatingWidgetView: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(accent)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(accent.opacity(scheme == .dark ? 0.16 : 0.12))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(accent.opacity(0.32), lineWidth: 0.9)
-                )
             }
-            .buttonStyle(.plain)
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .buttonStyle(.bordered)
+            .controlSize(.small)
             .help("Toggle rotary time dial")
             .accessibilityLabel("Rotary time dial")
             .accessibilityValue("\(coordinator.selectedDialMinutes) minutes")
@@ -569,7 +546,7 @@ struct FloatingWidgetView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Next")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(SpacedTheme.inkMuted(for: effectiveColorScheme))
+                        .foregroundStyle(SpacedTheme.widgetInkMuted(for: effectiveColorScheme))
                         .accessibilityAddTraits(.isHeader)
                     rowView(for: next)
                 }
@@ -578,7 +555,7 @@ struct FloatingWidgetView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Upcoming")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(SpacedTheme.inkMuted(for: effectiveColorScheme))
+                        .foregroundStyle(SpacedTheme.widgetInkMuted(for: effectiveColorScheme))
                         .accessibilityAddTraits(.isHeader)
                     timersListSection(layout.upcoming)
                 }
@@ -588,126 +565,136 @@ struct FloatingWidgetView: View {
 
     @ViewBuilder
     private func timersListSection(_ list: [ReminderItem]) -> some View {
-        if list.count <= 3 {
-            VStack(spacing: 7) {
-                ForEach(list) { item in
-                    rowView(for: item)
-                }
+        VStack(spacing: 7) {
+            ForEach(list) { item in
+                rowView(for: item)
             }
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 7) {
-                    ForEach(list) { item in
-                        rowView(for: item)
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .frame(height: 256)
         }
     }
 
     private func triggeredRemindersSection(_ list: [ReminderItem], scheme: ColorScheme) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             Label("Still open", systemImage: "circle.dashed")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
+                .foregroundStyle(SpacedTheme.widgetInkMuted(for: scheme))
 
             ForEach(list) { item in
                 TimelineView(.periodic(from: .now, by: timerRefreshInterval)) { context in
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.hasFirstStep ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(SpacedTheme.inkPrimary(for: scheme))
-                                    .lineLimit(1)
-                                if item.hasFirstStep {
-                                    Text("For \(item.displayTitle) · \(item.formattedRemaining(at: context.date)) overdue")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .monospacedDigit()
-                                        .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
-                                        .lineLimit(1)
-                                } else {
-                                    Text("\(item.formattedRemaining(at: context.date)) overdue")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .monospacedDigit()
-                                        .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
-                                }
-                            }
-
-                            Spacer(minLength: 4)
-                        }
-
-                        if coordinator.offersQuietStart(for: item) {
-                            HStack(spacing: 7) {
-                                Button("Start 2 min") {
-                                    coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                                .tint(SpacedTheme.accent(item.accent, scheme: scheme))
-                                .disabled(!coordinator.engine.quietStartQueue.isEmpty)
-                                .help("Finish the current quiet start first")
-
-                                Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 10, weight: .medium))
-                                Button("Complete") {
-                                    coordinator.resolveAlert(id: item.id, action: .complete)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-
-                                Button("Not now") {
-                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
-                                }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
-                            }
-                        } else {
-                            HStack {
-                                Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 10, weight: .medium))
-
-                                Button("Complete") {
-                                    coordinator.resolveAlert(id: item.id, action: .complete)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                                .tint(SpacedTheme.accent(.mint, scheme: scheme))
-
-                                Button("Not now") {
-                                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
-                                }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
-                            }
-                        }
+                    VStack(alignment: .leading, spacing: 12) {
+                        dueReminderHeader(item, now: context.date, scheme: scheme)
+                        dueReminderActions(item)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
+                    .padding(12)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(SpacedTheme.cardSurface(for: scheme, glassOpacity: glassOpacity))
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(SpacedTheme.widgetCardSurface(for: scheme, glassOpacity: glassOpacity))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(SpacedTheme.widgetBorder(for: scheme, glassOpacity: glassOpacity), lineWidth: 1)
                     )
                 }
             }
         }
-        .padding(9)
+        .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(SpacedTheme.inkMuted(for: scheme).opacity(0.055))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(SpacedTheme.widgetChipSurface(for: scheme, glassOpacity: glassOpacity))
         )
+    }
+
+    @ViewBuilder
+    private func dueReminderHeader(_ item: ReminderItem, now: Date, scheme: ColorScheme) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(SpacedTheme.widgetUrgent(for: scheme))
+                .frame(width: 4, height: 28)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.hasFirstStep ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(SpacedTheme.widgetInkPrimary(for: scheme))
+                    .lineLimit(isExpandedWidget ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if item.hasFirstStep {
+                    Text("For \(item.displayTitle)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(SpacedTheme.widgetInkSecondary(for: scheme))
+                        .lineLimit(isExpandedWidget ? 2 : 1)
+                }
+
+                Text("Due")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(SpacedTheme.widgetUrgent(for: scheme))
+            }
+
+            Spacer(minLength: 8)
+
+            Text(item.formattedRemaining(at: now))
+                .font(.system(size: isExpandedWidget ? 22 : 18, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(SpacedTheme.widgetUrgent(for: scheme))
+                .frame(width: isExpandedWidget ? 82 : 72, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder
+    private func dueReminderActions(_ item: ReminderItem) -> some View {
+        let offersQuietStart = coordinator.offersQuietStart(for: item)
+
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if offersQuietStart {
+                    WidgetPrimaryActionButton(
+                        title: "Start 2 min",
+                        systemImage: "play.fill",
+                        action: {
+                            coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
+                        }
+                    )
+                    .disabled(!coordinator.engine.quietStartQueue.isEmpty)
+                    .help("Finish the current quiet start first")
+                } else {
+                    WidgetPrimaryActionButton(
+                        title: "Complete",
+                        systemImage: "checkmark",
+                        action: {
+                            coordinator.resolveAlert(id: item.id, action: .complete)
+                        }
+                    )
+                }
+
+                Spacer(minLength: 8)
+
+                WidgetQuietActionButton(title: "Skip") {
+                    coordinator.resolveAlert(id: item.id, action: .skip)
+                }
+            }
+
+            HStack(spacing: 8) {
+                if offersQuietStart {
+                    WidgetSecondaryActionButton(title: "Complete") {
+                        coordinator.resolveAlert(id: item.id, action: .complete)
+                    }
+                } else {
+                    Spacer(minLength: 0)
+                }
+
+                Spacer(minLength: 8)
+
+                WidgetQuietActionButton(title: "Not now") {
+                    coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
+                }
+            }
+        }
     }
 
     private func rowView(for item: ReminderItem) -> some View {
         ReminderRowView(
             item: item,
             glassOpacity: glassOpacity,
+            isExpanded: isExpandedWidget,
             onTogglePause: { coordinator.togglePause(id: item.id) },
             onAdjust: { delta in coordinator.adjustRemaining(id: item.id, deltaSeconds: delta) },
             onEdit: { title, duration, targetDate, accent, firstStep, privateReason in
@@ -737,8 +724,8 @@ struct FloatingWidgetView: View {
     ) -> some View {
         let stats = coordinator.engine.dailyStats()
 
-        HStack {
-            if stats.completedCount > 0 {
+        if stats.completedCount > 0 {
+            HStack {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 11))
@@ -747,25 +734,49 @@ struct FloatingWidgetView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(inkMuted)
                 }
-            } else {
-                Text("Click any preset or type a task above")
-                    .font(.system(size: 11))
+
+                Spacer()
+
+                Text(coordinator.engine.settings.globalShortcut.displayString)
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(inkMuted)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(SpacedTheme.widgetChipSurface(for: scheme, glassOpacity: glassOpacity))
+                    )
             }
+            .padding(.top, 2)
+        } else {
+            VStack(spacing: 8) {
+                BrandLogoMark(size: 36, color: accent.opacity(0.82))
 
-            Spacer()
+                Text("A quiet place to begin")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(SpacedTheme.widgetInkPrimary(for: scheme))
 
-            Text(coordinator.engine.settings.globalShortcut.displayString)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(inkMuted)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(SpacedTheme.chipSurface(for: scheme, glassOpacity: glassOpacity))
-                )
+                Text("Type a task or choose a preset.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(SpacedTheme.widgetInkMuted(for: scheme))
+
+                Text(coordinator.engine.settings.globalShortcut.displayString)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(SpacedTheme.widgetInkMuted(for: scheme))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(SpacedTheme.widgetChipSurface(for: scheme, glassOpacity: glassOpacity))
+                    )
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(SpacedTheme.widgetCardSurface(for: scheme, glassOpacity: glassOpacity))
+            )
         }
-        .padding(.top, 2)
     }
 
     @MainActor
@@ -950,69 +961,73 @@ private struct CalendarSchedulePopover: View {
 private struct HeaderIconButton: View {
     let systemName: String
     let tint: Color
-    let isActive: Bool
-    let scheme: ColorScheme
-    var glassOpacity: Double = 0.78
     let helpText: String
     let action: () -> Void
-
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 24, height: 24)
-                .background(
-                    Circle().fill(
-                        isActive
-                            ? tint.opacity(0.15)
-                            : (isHovered ? SpacedTheme.chipSurface(for: scheme, glassOpacity: glassOpacity) : Color.clear)
-                    )
-                )
+                .frame(width: 28, height: 28)
         }
-        .buttonStyle(.plain)
-        .contentShape(Circle())
-        .onHover { isHovered = $0 }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .frame(width: 28, height: 28)
         .help(helpText)
         .accessibilityLabel(helpText)
     }
 }
 
-private struct PresetChipButton: View {
-    let label: String
-    let scheme: ColorScheme
-    let inkPrimary: Color
-    let glassOpacity: Double
+private struct WidgetPrimaryActionButton: View {
+    let title: String
+    let systemImage: String
     let action: () -> Void
-
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            Text(label)
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                .monospacedDigit()
+            Label(title, systemImage: systemImage)
                 .lineLimit(1)
-                .foregroundStyle(inkPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(
-                            isHovered
-                                ? SpacedTheme.cardSurface(for: scheme, glassOpacity: glassOpacity)
-                                : SpacedTheme.chipSurface(for: scheme, glassOpacity: glassOpacity)
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(SpacedTheme.hairlineBorder(for: scheme, glassOpacity: glassOpacity), lineWidth: 0.9)
-                )
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .buttonStyle(.plain)
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .onHover { isHovered = $0 }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.small)
+        .accessibilityLabel(title)
+    }
+}
+
+private struct WidgetSecondaryActionButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        .accessibilityLabel(title)
+    }
+}
+
+private struct WidgetQuietActionButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+        .accessibilityLabel(title)
+    }
+}
+
+private struct PresetChipButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(label, action: action)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .frame(maxWidth: .infinity)
     }
 }

@@ -1,3 +1,4 @@
+
 import XCTest
 @testable import SpacedOutCore
 
@@ -174,6 +175,7 @@ final class Phase8IntegrationTests: XCTestCase {
 
     // MARK: B. Titles and excluded content in exports and logs
 
+    @MainActor
     func test_renamingAReminderLogsTheChangeWithoutEitherTitle() {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
@@ -190,6 +192,7 @@ final class Phase8IntegrationTests: XCTestCase {
         XCTAssertFalse(omitted.contains("Annual audit"))
     }
 
+    @MainActor
     func test_historicalTitleChangeNoteIsRedactedOnExportAndStoredTextIsUnchanged() {
         let legacy = ActivityLogEntry(
             timestamp: Date(timeIntervalSince1970: 1_700_000_000),
@@ -209,6 +212,7 @@ final class Phase8IntegrationTests: XCTestCase {
         XCTAssertEqual(engine.activityLog.first?.details, legacy.details)
     }
 
+    @MainActor
     func test_privateReasonAndFirstStepNeverReachAnyExport() {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
@@ -235,6 +239,7 @@ final class Phase8IntegrationTests: XCTestCase {
 
     // MARK: C. Migration of an older persisted file (real store, real engine)
 
+    @MainActor
     func test_olderFixtureFileLoadsWithoutLosingOutcomesOrCreatingBackups() throws {
         let fixture = """
         {
@@ -282,6 +287,7 @@ final class Phase8IntegrationTests: XCTestCase {
 
     // MARK: D. Retention feeding Insights and exports
 
+    @MainActor
     func test_shorteningRetentionRemovesHistoryAndInsightsFollow() {
         let clock = MutableTestClock(date("2027-01-15T08:00:00Z"))
         let reference = clock.now
@@ -316,6 +322,7 @@ final class Phase8IntegrationTests: XCTestCase {
 
     // MARK: E. Completion, recorded time, and response wording
 
+    @MainActor
     func test_completionTimeAgreesAcrossHistoryDailyStatsAndInsights() {
         let clock = MutableTestClock(date("2027-01-15T08:00:00Z"))
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
@@ -337,6 +344,7 @@ final class Phase8IntegrationTests: XCTestCase {
         XCTAssertEqual(clockValue, "60m", "clock time is reported the same way everywhere, and never as focus")
     }
 
+    @MainActor
     func test_snoozeCountsAsTheFirstResponseAndIsWordedAsSuch() {
         let clock = MutableTestClock(date("2027-01-15T08:00:00Z"))
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())

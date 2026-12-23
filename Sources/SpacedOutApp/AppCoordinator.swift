@@ -21,6 +21,7 @@ final class AppCoordinator {
     let notifications: NotificationService
     let hotkeyManager: GlobalHotkeyManager
     let watchdog: WatchdogService
+    let focusAccountability: FocusAccountabilityManager
 
     var isWidgetVisible: Bool = false
     var isMenuBarPopoverVisible: Bool = false
@@ -29,6 +30,7 @@ final class AppCoordinator {
     var focusInputTrigger: UUID = UUID()
     var lastHotkeyError: String?
     var testPreviewReminder: ReminderItem?
+    var focusAccountabilityError: String?
 
     private var floatingWidgetController: FloatingWidgetController?
     private var fullScreenAlertController: FullScreenAlertController?
@@ -47,6 +49,7 @@ final class AppCoordinator {
     private var hasCompletedInitialAppleReconciliation = false
     private var confirmedTermination = false
     private var didReplyToTermination = false
+    private var focusPreviewSessionID: UUID?
 
     init() {
         let engine = TimerEngine()
@@ -65,6 +68,7 @@ final class AppCoordinator {
         self.notifications = NotificationService()
         self.hotkeyManager = GlobalHotkeyManager()
         self.watchdog = WatchdogService()
+        self.focusAccountability = FocusAccountabilityManager()
         self.selectedDialMinutes = engine.settings.defaultDurationMinutes
 
         wireEngineCallbacks()
@@ -419,6 +423,29 @@ final class AppCoordinator {
 
     func previewFullScreenAlert() {
         let now = Date()
+        do {
+            let ambition = try focusAccountability.createAmbition(
+                title: "Keyboard Guard Preview",
+                purpose: "Practice a transparent completion checkpoint",
+                at: now
+            )
+            let commitment = try focusAccountability.createCommitment(
+                title: "Keyboard Guard Preview",
+                estimatedDurationSeconds: 15 * 60,
+                milestoneTitles: [],
+                at: now,
+                ambitionID: ambition.id
+            )
+            let session = try focusAccountability.startSession(
+                commitmentID: commitment.id,
+                at: now
+            )
+            focusPreviewSessionID = session.id
+            focusAccountabilityError = nil
+        } catch {
+            focusPreviewSessionID = nil
+            focusAccountabilityError = "Could not start focus preview: \(error)"
+        }
         testPreviewReminder = ReminderItem(
             title: "Keyboard Guard Preview",
             durationSeconds: 15 * 60,
@@ -430,6 +457,65 @@ final class AppCoordinator {
         soundHaptics.playChime(engine.settings.soundPreset, enabled: engine.settings.soundEnabled)
         soundHaptics.performHaptic(.levelChange, enabled: engine.settings.hapticsEnabled)
         refreshAlertPresentation()
+    }
+
+    func completeFocusPreview(learned: String, nextAdjustment: String) {
+        guard let focusPreviewSessionID else { return }
+        do {
+            try focusAccountability.endSession(
+                id: focusPreviewSessionID,
+                outcome: .completed,
+                at: Date()
+            )
+            try focusAccountability.recordReflection(
+                sessionID: focusPreviewSessionID,
+                outcome: .completed,
+                completedThrough: "Finished",
+                remaining: "None",
+                learned: learned,
+                nextAdjustment: nextAdjustment,
+                at: Date()
+            )
+            focusAccountabilityError = nil
+        } catch {
+            focusAccountabilityError = "Could not record completion: \(error)"
+        }
+        self.focusPreviewSessionID = nil
+    }
+
+    func saveFocusPreviewProgress(
+        completedThrough: String,
+        remaining: String,
+        learned: String,
+        nextAdjustment: String
+    ) {
+        guard let focusPreviewSessionID else { return }
+        do {
+            try focusAccountability.recordProgress(
+                sessionID: focusPreviewSessionID,
+                completedThrough: completedThrough,
+                remaining: remaining,
+                at: Date()
+            )
+            try focusAccountability.endSession(
+                id: focusPreviewSessionID,
+                outcome: .partial,
+                at: Date()
+            )
+            try focusAccountability.recordReflection(
+                sessionID: focusPreviewSessionID,
+                outcome: .partial,
+                completedThrough: completedThrough,
+                remaining: remaining,
+                learned: learned,
+                nextAdjustment: nextAdjustment,
+                at: Date()
+            )
+            focusAccountabilityError = nil
+        } catch {
+            focusAccountabilityError = "Could not save progress: \(error)"
+        }
+        self.focusPreviewSessionID = nil
     }
 
     func previewSound(_ preset: SoundPreset) {

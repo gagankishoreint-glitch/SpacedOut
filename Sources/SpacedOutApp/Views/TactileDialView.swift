@@ -10,11 +10,12 @@ struct TactileDialView: View {
     @State private var isHoveringCenter = false
 
     private let maxDialMinutes = 240
-    private let dialDiameter: CGFloat = 152
+    private let dialDiameter: CGFloat = 112
+    private let centerDiameter: CGFloat = 72
 
-    private var accent: Color { SpacedTheme.accent(.mint, scheme: colorScheme) }
-    private var ink: Color { SpacedTheme.inkPrimary(for: colorScheme) }
-    private var secondary: Color { SpacedTheme.inkSecondary(for: colorScheme) }
+    private var accent: Color { SpacedTheme.widgetAccent(for: colorScheme) }
+    private var ink: Color { SpacedTheme.widgetInkPrimary(for: colorScheme) }
+    private var secondary: Color { SpacedTheme.widgetInkSecondary(for: colorScheme) }
     private var progress: Double { Double(minutes) / Double(maxDialMinutes) }
 
     var body: some View {
@@ -40,7 +41,7 @@ struct TactileDialView: View {
 
             for step in 0..<60 {
                 let isMajor = step % 5 == 0
-                let tickLength: CGFloat = isMajor ? 7 : 3.5
+                let tickLength: CGFloat = isMajor ? 6 : 3
                 let angle = CGFloat(-Double.pi / 2 + (Double(step) / 60.0) * 2.0 * Double.pi)
 
                 var path = Path()
@@ -48,7 +49,7 @@ struct TactileDialView: View {
                 path.addLine(to: Self.point(on: center, radius: outerRadius, angle: angle))
 
                 let color: Color = secondary.opacity(isMajor ? 0.45 : 0.20)
-                let style = StrokeStyle(lineWidth: isMajor ? 1.5 : 1.0, lineCap: .round)
+                let style = StrokeStyle(lineWidth: isMajor ? 1.4 : 1.0, lineCap: .round)
                 context.stroke(path, with: .color(color), style: style)
             }
         }
@@ -60,7 +61,7 @@ struct TactileDialView: View {
         Circle()
             .stroke(
                 SpacedTheme.subtleSeparator(for: colorScheme),
-                style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                style: StrokeStyle(lineWidth: 8, lineCap: .round)
             )
             .frame(width: dialDiameter, height: dialDiameter)
     }
@@ -68,7 +69,7 @@ struct TactileDialView: View {
     private var progressRing: some View {
         Circle()
             .trim(from: 0, to: progress)
-            .stroke(accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+            .stroke(accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
             .rotationEffect(.degrees(-90))
             .frame(width: dialDiameter, height: dialDiameter)
             .animation(.easeOut(duration: 0.08), value: minutes)
@@ -80,9 +81,9 @@ struct TactileDialView: View {
 
         return Circle()
             .fill(Color.white)
-            .frame(width: 14, height: 14)
+            .frame(width: 12, height: 12)
             .shadow(color: Color.black.opacity(0.22), radius: 3, y: 1)
-            .overlay(Circle().stroke(accent, lineWidth: 2.5))
+            .overlay(Circle().stroke(accent, lineWidth: 2))
             .offset(x: offset.x, y: offset.y)
             .allowsHitTesting(false)
     }
@@ -90,10 +91,10 @@ struct TactileDialView: View {
     private var centerButton: some View {
         Button(action: onStartTapped) {
             centerLabel
-                .frame(width: 96, height: 96)
+                .frame(width: centerDiameter, height: centerDiameter)
                 .background(Circle().fill(centerFill))
                 .overlay(
-                    Circle().stroke(SpacedTheme.hairlineBorder(for: colorScheme), lineWidth: 1)
+                    Circle().stroke(SpacedTheme.widgetBorder(for: colorScheme), lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
@@ -106,27 +107,27 @@ struct TactileDialView: View {
     private var centerLabel: some View {
         VStack(spacing: 2) {
             Text("\(minutes)m")
-                .font(.system(size: 30, weight: .semibold, design: .rounded))
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(ink)
 
             TimelineView(.periodic(from: .now, by: 15)) { context in
                 let target = context.date.addingTimeInterval(TimeInterval(minutes * 60))
                 Text(target, style: .time)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(secondary)
             }
 
             Text(isHoveringCenter ? "Start Timer" : "Click to Start")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(accent)
                 .padding(.top, 2)
         }
     }
 
     private var centerFill: Color {
-        guard isHoveringCenter else { return SpacedTheme.cardSurface(for: colorScheme) }
+        guard isHoveringCenter else { return SpacedTheme.widgetCardSurface(for: colorScheme) }
         return accent.opacity(colorScheme == .dark ? 0.16 : 0.12)
     }
 
@@ -136,8 +137,8 @@ struct TactileDialView: View {
                 let side: CGFloat = dialDiameter + 26
                 let dx: CGFloat = value.location.x - side / 2
                 let dy: CGFloat = value.location.y - side / 2
-                // ignore taps inside the 96pt center start button
-                guard hypot(dx, dy) > 48 else { return }
+                // Ignore taps inside the center start button.
+                guard hypot(dx, dy) > centerDiameter / 2 else { return }
 
                 var angle = Double(atan2(dy, dx)) + Double.pi / 2
                 if angle < 0 { angle += 2 * Double.pi }

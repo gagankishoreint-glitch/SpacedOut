@@ -19,32 +19,83 @@ enum SpacedTheme {
     }
 
     static func widgetTintWash(for scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.05, green: 0.12, blue: 0.09).opacity(0.45)
-            : Color(red: 0.86, green: 0.98, blue: 0.91).opacity(0.44)
+        _ = scheme
+        return Color(nsColor: .controlBackgroundColor).opacity(0.45)
     }
 
     static func widgetGlassWash(for scheme: ColorScheme, opacity: Double) -> Color {
+        _ = scheme
         let clamped = min(1.0, max(0.15, opacity))
         let normalized = (clamped - 0.15) / 0.85
-        if scheme == .dark {
-            let alpha = 0.14 + pow(normalized, 1.2) * 0.56
-            return Color(red: 0.05, green: 0.11, blue: 0.09).opacity(alpha)
-        } else {
-            let alpha = 0.10 + pow(normalized, 1.2) * 0.52
-            return Color(red: 0.90, green: 0.98, blue: 0.94).opacity(alpha)
-        }
+        let alpha = 0.10 + pow(normalized, 1.2) * 0.52
+        return Color(nsColor: .controlBackgroundColor).opacity(alpha)
+    }
+
+    static func widgetAccent(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color.accentColor
+    }
+
+    static func widgetAccentStrong(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color.accentColor
+    }
+
+    static func widgetTextOnAccent(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color(nsColor: .alternateSelectedControlTextColor)
+    }
+
+    static func widgetInkPrimary(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color.primary
+    }
+
+    static func widgetInkSecondary(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color.secondary
+    }
+
+    static func widgetInkMuted(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color(nsColor: .tertiaryLabelColor)
+    }
+
+    static func widgetCardSurface(for scheme: ColorScheme, glassOpacity: Double = 0.78) -> Color {
+        _ = scheme
+        let normalized = (min(1.0, max(0.15, glassOpacity)) - 0.15) / 0.85
+        return Color(nsColor: .controlBackgroundColor).opacity(0.72 + normalized * 0.16)
+    }
+
+    static func widgetChipSurface(for scheme: ColorScheme, glassOpacity: Double = 0.78) -> Color {
+        _ = scheme
+        let normalized = (min(1.0, max(0.15, glassOpacity)) - 0.15) / 0.85
+        return Color(nsColor: .controlColor).opacity(0.66 + normalized * 0.20)
+    }
+
+    static func widgetBorder(for scheme: ColorScheme, glassOpacity: Double = 0.78) -> Color {
+        _ = scheme
+        let normalized = (min(1.0, max(0.15, glassOpacity)) - 0.15) / 0.85
+        return Color(nsColor: .separatorColor).opacity(0.40 + normalized * 0.25)
+    }
+
+    static func widgetCaution(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color.orange
+    }
+
+    static func widgetUrgent(for scheme: ColorScheme) -> Color {
+        _ = scheme
+        return Color.red
     }
 
     static func widgetSolidCover(for scheme: ColorScheme, opacity: Double) -> Color {
+        _ = scheme
         let clamped = min(1.0, max(0.15, opacity))
         guard clamped > 0.78 else { return .clear }
         let t = (clamped - 0.78) / 0.22
         let coverAlpha = pow(t, 1.1) * 0.94
-        let base = scheme == .dark
-            ? Color(red: 0.08, green: 0.11, blue: 0.10)
-            : Color(red: 0.95, green: 0.97, blue: 0.96)
-        return base.opacity(coverAlpha)
+        return Color(nsColor: .controlBackgroundColor).opacity(coverAlpha)
     }
 
     static func cardSurface(for scheme: ColorScheme, glassOpacity: Double = 0.78) -> Color {

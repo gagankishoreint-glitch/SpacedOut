@@ -406,6 +406,7 @@ final class Phase7AdaptiveInsightsTests: XCTestCase {
 
     // MARK: Engine integration: settings, reset, deletion, read-only
 
+    @MainActor
     func test_engineReportReadsRetentionAndDefaultFromSettings() {
         let clock = MutableTestClock()
         let base = clock.now
@@ -434,6 +435,7 @@ final class Phase7AdaptiveInsightsTests: XCTestCase {
         XCTAssertEqual(engine.settings.defaultDurationMinutes, 15)
     }
 
+    @MainActor
     func test_resetReturnsInsightsToTheEmptyState() {
         let clock = MutableTestClock()
         let base = clock.now
@@ -458,6 +460,7 @@ final class Phase7AdaptiveInsightsTests: XCTestCase {
         XCTAssertTrue(shownResults(result).isEmpty)
     }
 
+    @MainActor
     func test_deletingAHistoryEntryChangesTheSampleAndSuppressesResults() {
         let clock = MutableTestClock()
         let base = clock.now
@@ -483,6 +486,7 @@ final class Phase7AdaptiveInsightsTests: XCTestCase {
         )
     }
 
+    @MainActor
     func test_changingRetentionRecomputesTheWindow() {
         let clock = MutableTestClock()
         let base = clock.now
@@ -539,7 +543,13 @@ final class Phase7AdaptiveInsightsTests: XCTestCase {
             let lower = copy.lowercased().replacingOccurrences(of: "not focus time", with: "")
             XCTAssertFalse(lower.contains("focus"), "focus claim in: \(copy)")
             for word in banned {
-                XCTAssertFalse(lower.contains(word), "\(word) in: \(copy)")
+                let containsBannedWord: Bool
+                if word == "missed" {
+                    containsBannedWord = lower.range(of: #"\bmissed\b"#, options: .regularExpression) != nil
+                } else {
+                    containsBannedWord = lower.contains(word)
+                }
+                XCTAssertFalse(containsBannedWord, "\(word) in: \(copy)")
             }
         }
     }

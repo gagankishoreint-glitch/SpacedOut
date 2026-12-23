@@ -104,7 +104,8 @@ final class NotificationService {
         }
         let authorized: Bool = await withCheckedContinuation { continuation in
             UNUserNotificationCenter.current().getNotificationSettings { settings in
-                continuation.resume(returning: [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus))
+                let state = NotificationAuthorizationState(settings.authorizationStatus)
+                continuation.resume(returning: NotificationBannerPolicy.permitsBanners(state))
             }
         }
         bannersAuthorized = authorized
@@ -220,6 +221,19 @@ final class NotificationService {
             await MainActor.run {
                 callback(uuid, actionID)
             }
+        }
+    }
+}
+
+extension NotificationAuthorizationState {
+    /// Maps the system status. `.ephemeral` is not used: it is unavailable on macOS.
+    init(_ status: UNAuthorizationStatus) {
+        switch status {
+        case .notDetermined: self = .notDetermined
+        case .denied: self = .denied
+        case .authorized: self = .authorized
+        case .provisional: self = .provisional
+        @unknown default: self = .unknown
         }
     }
 }

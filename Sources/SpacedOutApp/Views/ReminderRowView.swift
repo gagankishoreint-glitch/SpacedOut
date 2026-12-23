@@ -4,6 +4,7 @@ import SwiftUI
 struct ReminderRowView: View {
     let item: ReminderItem
     var glassOpacity: Double = 0.78
+    var isExpanded: Bool = false
     var onTogglePause: () -> Void
     var onAdjust: (Int) -> Void
     var onEdit: (String?, Int?, Date?, AccentPreset?, String?, String?) -> Void
@@ -15,7 +16,6 @@ struct ReminderRowView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppCoordinator.self) private var coordinator
-    @State private var isHovered = false
     @State private var isEditingTitle = false
     @State private var draftTitle = ""
     @State private var showEditPopover = false
@@ -34,24 +34,24 @@ struct ReminderRowView: View {
             let presentation = item.statePresentation(at: now)
 
             let ringColor: Color = {
-                if isPaused { return SpacedTheme.urgencyAmber(for: colorScheme) }
-                if isUrgent { return SpacedTheme.overdueCoral(for: colorScheme) }
-                return SpacedTheme.accent(item.accent, scheme: colorScheme)
+                if isPaused { return SpacedTheme.widgetCaution(for: colorScheme) }
+                if isUrgent { return SpacedTheme.widgetUrgent(for: colorScheme) }
+                return SpacedTheme.widgetAccent(for: colorScheme)
             }()
 
-            VStack(spacing: 8) {
-                HStack(spacing: 11) {
+            VStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     if isHelpStarted && isQuietCountdown {
                         Button(action: onTogglePause) {
                             ZStack {
                                 Circle().stroke(ringColor.opacity(0.20), lineWidth: 2.5)
                                 Circle()
                                     .trim(from: 0, to: progress)
-                                    .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(0.55), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                    .stroke(SpacedTheme.widgetAccent(for: colorScheme).opacity(0.55), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                                     .rotationEffect(.degrees(-90))
                                 Image(systemName: isPaused ? "play.fill" : "pause.fill")
                                     .font(.system(size: 8, weight: .semibold))
-                                    .foregroundStyle(isPaused ? ringColor : SpacedTheme.inkMuted(for: colorScheme))
+                                    .foregroundStyle(isPaused ? ringColor : SpacedTheme.widgetInkMuted(for: colorScheme))
                             }
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
@@ -63,14 +63,14 @@ struct ReminderRowView: View {
                         .accessibilityValue(item.accessibilityStateValue(at: now))
                     } else if isHelpStarted {
                         ZStack {
-                            Circle().stroke(SpacedTheme.inkMuted(for: colorScheme).opacity(0.18), lineWidth: 2.5)
+                            Circle().stroke(SpacedTheme.widgetInkMuted(for: colorScheme).opacity(0.18), lineWidth: 2.5)
                             Circle()
                                 .trim(from: 0, to: progress)
-                                .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .stroke(SpacedTheme.widgetAccent(for: colorScheme).opacity(0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                             Image(systemName: "checkmark")
                                 .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                                .foregroundStyle(SpacedTheme.widgetInkMuted(for: colorScheme))
                         }
                         .frame(width: 28, height: 28)
                         .help("In progress")
@@ -100,7 +100,7 @@ struct ReminderRowView: View {
                             TextField("Reminder title", text: $draftTitle)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(SpacedTheme.inkPrimary(for: colorScheme))
+                                .foregroundStyle(SpacedTheme.widgetInkPrimary(for: colorScheme))
                                 .focused($titleFieldFocused)
                                 .onSubmit { commitRename() }
                                 .onExitCommand { cancelRename() }
@@ -113,13 +113,14 @@ struct ReminderRowView: View {
                             HStack(spacing: 5) {
                                 Text(isHelpStarted ? (item.firstStep ?? item.displayTitle) : item.displayTitle)
                                     .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(SpacedTheme.inkPrimary(for: colorScheme))
-                                    .lineLimit(1)
+                                    .foregroundStyle(SpacedTheme.widgetInkPrimary(for: colorScheme))
+                                    .lineLimit(isExpanded ? 2 : 1)
+                                    .fixedSize(horizontal: false, vertical: true)
 
                                 if item.snoozeCount >= 2 {
                                     Text("Snoozed \(item.snoozeCount)×")
                                         .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                                        .foregroundStyle(SpacedTheme.widgetInkMuted(for: colorScheme))
                                 }
                             }
                             .contentShape(Rectangle())
@@ -134,23 +135,31 @@ struct ReminderRowView: View {
                             .help("Click to rename, or use Edit below for date & time")
                         }
 
+                        if isExpanded, isHelpStarted, item.firstStep != nil {
+                            Text("For \(item.displayTitle)")
+                                .font(.system(size: 11))
+                                .foregroundStyle(SpacedTheme.widgetInkSecondary(for: colorScheme))
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
                         HStack(spacing: 5) {
                             if isPaused {
                                 Text(presentation.label)
-                                    .foregroundStyle(SpacedTheme.urgencyAmber(for: colorScheme))
+                                    .foregroundStyle(SpacedTheme.widgetCaution(for: colorScheme))
                             } else if isHelpStarted {
                                 Text(presentation.label)
-                                    .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                                    .foregroundStyle(SpacedTheme.widgetInkMuted(for: colorScheme))
                             } else {
                                 Text("\(presentation.label) · ends \(item.formattedTargetDate(relativeTo: now))")
-                                    .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                                    .foregroundStyle(SpacedTheme.widgetInkMuted(for: colorScheme))
                                     .lineLimit(1)
                             }
 
                             if item.externalReminderID != nil {
                                 Image(systemName: "apple.logo")
                                     .font(.system(size: 8.5))
-                                    .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                                    .foregroundStyle(SpacedTheme.widgetInkMuted(for: colorScheme))
                                     .help("Synced to Apple Reminders")
                                     .accessibilityLabel("Synced to Apple Reminders")
                             }
@@ -158,7 +167,7 @@ struct ReminderRowView: View {
                             if item.externalCalendarEventID != nil {
                                 Image(systemName: "calendar")
                                     .font(.system(size: 8.5))
-                                    .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
+                                    .foregroundStyle(SpacedTheme.widgetInkMuted(for: colorScheme))
                                     .help("Synced to Apple Calendar")
                                     .accessibilityLabel("Synced to Apple Calendar")
                             }
@@ -168,136 +177,125 @@ struct ReminderRowView: View {
 
                     Spacer(minLength: 6)
 
-                    Text(isHelpStarted && remaining <= 0 ? "In progress" : item.formattedRemaining(at: now))
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    Text(item.formattedRemaining(at: now))
+                        .font(.system(size: isExpanded ? 22 : 18, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(
                             isUrgent
-                                ? SpacedTheme.overdueCoral(for: colorScheme)
-                                : SpacedTheme.inkPrimary(for: colorScheme)
+                                ? SpacedTheme.widgetUrgent(for: colorScheme)
+                                : SpacedTheme.widgetInkPrimary(for: colorScheme)
                         )
+                        .frame(width: isExpanded ? 82 : 72, alignment: .trailing)
                 }
 
                 if isQuietCountdown {
-                    HStack {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text("A small start is enough for now.")
                             .font(.system(size: 10, weight: .regular))
-                            .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
-                        Spacer()
-                        Button("Not now", action: onSnooze)
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
-                            .help("Reschedule 5 minutes later; the reminder stays open")
-                        Button("Skip", action: onSkip)
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10, weight: .medium))
-                            .accessibilityHint("Removes this reminder without marking it complete")
-                        Button("Complete", action: onComplete)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .foregroundStyle(SpacedTheme.widgetInkMuted(for: colorScheme))
+
+                        HStack(spacing: 8) {
+                            Button("Not now", action: onSnooze)
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(SpacedTheme.widgetInkSecondary(for: colorScheme))
+                                .help("Reschedule 5 minutes later; the reminder stays open")
+
+                            Spacer(minLength: 8)
+
+                            Button("Skip", action: onSkip)
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11, weight: .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .accessibilityHint("Removes this reminder without marking it complete")
+
+                            Button("Complete", action: onComplete)
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .font(.system(size: 11, weight: .semibold))
+                        }
                     }
                 }
 
                 if item.status == .active || item.status == .paused || showEditPopover {
-                    HStack(spacing: 5) {
-                        QuickAdjustPill(label: "-1m", glassOpacity: glassOpacity) { onAdjust(-60) }
-                        QuickAdjustPill(label: "+1m", glassOpacity: glassOpacity) { onAdjust(60) }
-                        QuickAdjustPill(label: "+5m", glassOpacity: glassOpacity) { onAdjust(300) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            QuickAdjustPill(label: "-1m") { onAdjust(-60) }
+                            QuickAdjustPill(label: "+1m") { onAdjust(60) }
+                            QuickAdjustPill(label: "+5m") { onAdjust(300) }
 
-                        if let undoLabel = coordinator.engine.adjustmentUndoLabel(for: item.id) {
-                            QuickAdjustPill(label: "Undo", glassOpacity: glassOpacity) {
-                                coordinator.engine.undoLastAdjustment(id: item.id)
+                            if let undoLabel = coordinator.engine.adjustmentUndoLabel(for: item.id) {
+                                QuickAdjustPill(label: "Undo") {
+                                    coordinator.engine.undoLastAdjustment(id: item.id)
+                                }
+                                .accessibilityLabel(undoLabel)
+                                .help(undoLabel)
                             }
-                            .accessibilityLabel(undoLabel)
-                            .help(undoLabel)
+
+                            Spacer(minLength: 0)
                         }
 
-                        Spacer()
+                        HStack(spacing: 6) {
+                            Button {
+                                onPreparePopover()
+                                showEditPopover = true
+                            } label: {
+                                Label(item.snoozeCount >= 2 || isHelpStarted ? "Adjust plan" : "Edit", systemImage: "pencil")
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help(item.snoozeCount >= 2 || isHelpStarted
+                                ? "Adjust the reminder plan"
+                                : "Edit reminder title, duration, or calendar time")
 
-                        Button {
-                            onPreparePopover()
-                            showEditPopover = true
-                        } label: {
-                            Label(item.snoozeCount >= 2 || isHelpStarted ? "Adjust plan" : "Edit", systemImage: "pencil")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(SpacedTheme.inkSecondary(for: colorScheme))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3.5)
-                                .background(
-                                    Capsule()
-                                        .fill(SpacedTheme.chipSurface(for: colorScheme, glassOpacity: glassOpacity))
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(SpacedTheme.hairlineBorder(for: colorScheme, glassOpacity: glassOpacity), lineWidth: 0.7)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .contentShape(Capsule())
-                        .help(item.snoozeCount >= 2 || isHelpStarted
-                            ? "Adjust the reminder plan"
-                            : "Edit reminder title, duration, or calendar time")
+                            Spacer(minLength: 6)
 
-                        Button(action: onSkip) {
-                            Label("Skip", systemImage: "forward.end")
-                                .font(.system(size: 10.5, weight: .medium))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Skip without marking complete")
+                            Button(action: onSkip) {
+                                Label("Skip", systemImage: "forward.end")
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .help("Skip without marking complete")
 
-                        Button(action: onComplete) {
-                            Label("Complete", systemImage: "checkmark")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(SpacedTheme.accent(.mint, scheme: colorScheme))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3.5)
-                                .background(
-                                    Capsule()
-                                        .fill(SpacedTheme.accent(.mint, scheme: colorScheme).opacity(0.14))
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .contentShape(Capsule())
-                        .help("Mark complete now")
+                            Button(action: onComplete) {
+                                Label("Complete", systemImage: "checkmark")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .help("Mark complete now")
 
-                        Button(action: onDelete) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
-                                .frame(width: 24, height: 24)
-                                .background(Circle().fill(SpacedTheme.chipSurface(for: colorScheme, glassOpacity: glassOpacity)))
+                            Button(action: onDelete) {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .frame(width: 28, height: 28)
+                            .help("Cancel & remove timer")
+                            .accessibilityLabel("Cancel and remove timer")
                         }
-                        .buttonStyle(.plain)
-                        .contentShape(Circle())
-                        .help("Cancel & remove timer")
-                        .accessibilityLabel("Cancel and remove timer")
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
+            .padding(12)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(SpacedTheme.cardSurface(for: colorScheme, glassOpacity: glassOpacity))
+                .regularMaterial,
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(
                         isUrgent
-                            ? SpacedTheme.overdueCoral(for: colorScheme).opacity(0.45)
-                            : SpacedTheme.hairlineBorder(for: colorScheme, glassOpacity: glassOpacity),
+                            ? SpacedTheme.widgetUrgent(for: colorScheme).opacity(0.55)
+                            : Color(nsColor: .separatorColor),
                         lineWidth: 1
                     )
             )
-            .onHover { hovering in
-                withAnimation(.easeInOut(duration: 0.14)) {
-                    isHovered = hovering
-                }
-            }
             .popover(isPresented: $showEditPopover, arrowEdge: .leading) {
                 ReminderEditPopover(
                     item: item,
@@ -556,35 +554,11 @@ private struct ReminderEditPopover: View {
 
 private struct QuickAdjustPill: View {
     let label: String
-    var glassOpacity: Double = 0.78
     let action: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var isHovered = false
-
     var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(SpacedTheme.inkSecondary(for: colorScheme))
-                .padding(.horizontal, 7.5)
-                .padding(.vertical, 3.5)
-                .background(
-                    Capsule()
-                        .fill(
-                            isHovered
-                                ? SpacedTheme.cardSurface(for: colorScheme, glassOpacity: glassOpacity)
-                                : SpacedTheme.chipSurface(for: colorScheme, glassOpacity: glassOpacity)
-                        )
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(SpacedTheme.hairlineBorder(for: colorScheme, glassOpacity: glassOpacity), lineWidth: 0.7)
-                )
-        }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
-        .onHover { isHovered = $0 }
+        Button(label, action: action)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
     }
 }
