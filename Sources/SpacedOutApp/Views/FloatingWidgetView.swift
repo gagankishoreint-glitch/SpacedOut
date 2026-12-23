@@ -125,7 +125,7 @@ struct FloatingWidgetView: View {
                     accent: accent
                 )
             } else if !activeList.isEmpty {
-                timersListSection(activeList)
+                todaySections(activeList)
             }
         }
         .padding(14)
@@ -225,8 +225,8 @@ struct FloatingWidgetView: View {
                 scheme: scheme,
                 glassOpacity: glassOpacity,
                 helpText: coordinator.engine.settings.presentationSafeMode
-                    ? "Safe Mode On: Full-screen alerts downgraded to banners"
-                    : "Safe Mode Off: Click to suppress full-screen takeovers during calls"
+                    ? "Safe Mode On: Use banners without opening the widget"
+                    : "Safe Mode Off: Show the floating widget when reminders are due"
             ) {
                 coordinator.togglePresentationSafeMode()
             }
@@ -315,7 +315,7 @@ struct FloatingWidgetView: View {
                 Button {
                     coordinator.resolveAlert(id: item.id, action: .complete)
                 } label: {
-                    Text("Done")
+                    Text("Complete")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(SpacedTheme.accent(.mint, scheme: scheme))
                         .padding(.horizontal, 8)
@@ -363,6 +363,7 @@ struct FloatingWidgetView: View {
                 .onSubmit {
                     submitQuickInput()
                 }
+                .accessibilityLabel("Reminder or timer")
 
                 Button {
                     coordinator.ensureActivePanelKey()
@@ -383,6 +384,7 @@ struct FloatingWidgetView: View {
                 .buttonStyle(.plain)
                 .contentShape(Circle())
                 .help("Schedule on calendar")
+                .accessibilityLabel("Schedule on calendar")
                 .popover(isPresented: $showCalendarPopover, arrowEdge: .bottom) {
                     CalendarSchedulePopover(
                         initialTitle: trimmed,
@@ -414,6 +416,7 @@ struct FloatingWidgetView: View {
                 .buttonStyle(.plain)
                 .contentShape(Circle())
                 .help("Start reminder (Return)")
+                .accessibilityLabel("Start reminder")
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 8)
@@ -456,6 +459,17 @@ struct FloatingWidgetView: View {
                         .foregroundStyle(accent)
                 }
                 .padding(.horizontal, 4)
+
+                // Validation and fallback feedback (U4). Invalid dates block submission; fallbacks are announced.
+                let feedback = CaptureFeedback.make(for: parsed, rawInput: trimmed)
+                if let message = feedback.message {
+                    Label(message, systemImage: feedback.blocksSubmission ? "exclamationmark.triangle.fill" : "info.circle")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(feedback.blocksSubmission ? SpacedTheme.overdueCoral(for: effectiveColorScheme) : inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
+                        .accessibilityLabel(message)
+                }
             }
         }
     }
@@ -509,6 +523,7 @@ struct FloatingWidgetView: View {
                     submitPreset(minutes: mins)
                 }
                 .help("Start \(mins)-minute reminder immediately")
+                .accessibilityLabel("Start \(mins)-minute reminder")
             }
 
             Button {
@@ -540,6 +555,34 @@ struct FloatingWidgetView: View {
             .buttonStyle(.plain)
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .help("Toggle rotary time dial")
+            .accessibilityLabel("Rotary time dial")
+            .accessibilityValue("\(coordinator.selectedDialMinutes) minutes")
+        }
+    }
+
+    /// Today groups the engine's queue (already in timer order) into Next and Upcoming (U2). Order and timer state are unchanged.
+    @ViewBuilder
+    private func todaySections(_ list: [ReminderItem]) -> some View {
+        let layout = TodayLayout.make(queue: list)
+        VStack(alignment: .leading, spacing: 10) {
+            if let next = layout.next {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Next")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(SpacedTheme.inkMuted(for: effectiveColorScheme))
+                        .accessibilityAddTraits(.isHeader)
+                    rowView(for: next)
+                }
+            }
+            if !layout.upcoming.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Upcoming")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(SpacedTheme.inkMuted(for: effectiveColorScheme))
+                        .accessibilityAddTraits(.isHeader)
+                    timersListSection(layout.upcoming)
+                }
+            }
         }
     }
 
@@ -596,7 +639,7 @@ struct FloatingWidgetView: View {
                             Spacer(minLength: 4)
                         }
 
-                        if item.hasFirstStep {
+                        if coordinator.offersQuietStart(for: item) {
                             HStack(spacing: 7) {
                                 Button("Start 2 min") {
                                     coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
@@ -607,13 +650,16 @@ struct FloatingWidgetView: View {
                                 .disabled(!coordinator.engine.quietStartQueue.isEmpty)
                                 .help("Finish the current quiet start first")
 
+                                Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 10, weight: .medium))
                                 Button("Complete") {
                                     coordinator.resolveAlert(id: item.id, action: .complete)
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
 
-                                Button("Later") {
+                                Button("Not now") {
                                     coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
                                 }
                                 .buttonStyle(.plain)
@@ -622,6 +668,10 @@ struct FloatingWidgetView: View {
                             }
                         } else {
                             HStack {
+                                Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 10, weight: .medium))
+
                                 Button("Complete") {
                                     coordinator.resolveAlert(id: item.id, action: .complete)
                                 }
@@ -629,7 +679,7 @@ struct FloatingWidgetView: View {
                                 .controlSize(.small)
                                 .tint(SpacedTheme.accent(.mint, scheme: scheme))
 
-                                Button("Later") {
+                                Button("Not now") {
                                     coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
                                 }
                                 .buttonStyle(.plain)
@@ -673,6 +723,7 @@ struct FloatingWidgetView: View {
             },
             onPreparePopover: { coordinator.ensureActivePanelKey() },
             onComplete: { coordinator.resolveAlert(id: item.id, action: .complete) },
+            onSkip: { coordinator.resolveAlert(id: item.id, action: .skip) },
             onSnooze: { coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300)) },
             onDelete: { coordinator.deleteReminder(id: item.id) }
         )
@@ -692,7 +743,7 @@ struct FloatingWidgetView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(accent)
-                    Text("\(stats.completedCount) done today · \(stats.totalElapsedMinutes)m elapsed")
+                    Text("\(stats.completedCount) completed today · \(stats.totalElapsedMinutes)m recorded")
                         .font(.system(size: 11))
                         .foregroundStyle(inkMuted)
                 }
@@ -722,10 +773,27 @@ struct FloatingWidgetView: View {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             coordinator.createDialReminder(title: "")
-        } else {
-            coordinator.createQuickReminder(from: trimmed)
-            inputText = ""
+            return
         }
+        let parsed = QuickInputParser.parse(
+            trimmed,
+            now: Date(),
+            fallbackDurationSeconds: coordinator.selectedDialMinutes * 60,
+            locale: .autoupdatingCurrent
+        )
+        let feedback = CaptureFeedback.make(for: parsed, rawInput: trimmed)
+        if feedback.blocksSubmission {
+            // Keep the text so the date can be corrected; nothing is created.
+            if let message = feedback.message {
+                AccessibilityNotification.Announcement(message).post()
+            }
+            return
+        }
+        coordinator.createQuickReminder(from: trimmed)
+        if let message = feedback.message {
+            AccessibilityNotification.Announcement(message).post()
+        }
+        inputText = ""
     }
 
     @MainActor
@@ -908,6 +976,7 @@ private struct HeaderIconButton: View {
         .contentShape(Circle())
         .onHover { isHovered = $0 }
         .help(helpText)
+        .accessibilityLabel(helpText)
     }
 }
 

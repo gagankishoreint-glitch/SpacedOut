@@ -41,11 +41,13 @@ struct FullScreenAlertView: View {
                 blendingMode: .behindWindow,
                 state: .active
             )
+            .allowsHitTesting(false)
 
             (scheme == .dark
                 ? Color(red: 0.03, green: 0.08, blue: 0.06).opacity(isQuietCountdown ? 0.42 : 0.68)
                 : Color(red: 0.88, green: 0.98, blue: 0.92).opacity(isQuietCountdown ? 0.42 : 0.62))
                 .ignoresSafeArea()
+                .allowsHitTesting(false)
 
             if let item {
                 VStack(spacing: 28) {
@@ -135,7 +137,9 @@ struct FullScreenAlertView: View {
                             }
                             .frame(width: 64, height: 64)
 
-                            Text("In progress soon · \(ReminderItem.formatDuration(Int(ceil(remaining)))) left")
+                            Text(item.status == .paused
+                                ? "Paused · Starting · \(ReminderItem.formatDuration(Int(ceil(remaining)))) left"
+                                : "Starting · \(ReminderItem.formatDuration(Int(ceil(remaining)))) left")
                                 .font(.system(size: 13, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(inkMuted)
@@ -175,18 +179,33 @@ struct FullScreenAlertView: View {
                     VStack(spacing: 14) {
                         if isQuietCountdown {
                             HStack(spacing: 12) {
-                                Button("Later") {
+                                Button {
+                                    coordinator.togglePause(id: item.id)
+                                } label: {
+                                    Label(
+                                        item.status == .paused ? "Resume" : "Pause",
+                                        systemImage: item.status == .paused ? "play.fill" : "pause.fill"
+                                    )
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel(item.status == .paused ? "Resume quiet-start countdown" : "Pause quiet-start countdown")
+                                .accessibilityHint(item.status == .paused ? "Continues the frozen countdown" : "Freezes the remaining quiet-start time")
+
+                                Button("Not now") {
                                     coordinator.resolveAlert(id: item.id, action: .snooze(seconds: 300))
                                 }
                                 .buttonStyle(.bordered)
 
-                                Button("Already done") {
+                                Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
+                                    .buttonStyle(.bordered)
+
+                                Button("Complete") {
                                     coordinator.resolveAlert(id: item.id, action: .complete)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(accent.opacity(0.8))
                             }
-                        } else if item.hasFirstStep {
+                        } else if coordinator.offersQuietStart(for: item) {
                             Button {
                                 coordinator.resolveAlert(id: item.id, action: .startTwoMinutes)
                             } label: {
@@ -205,12 +224,18 @@ struct FullScreenAlertView: View {
                             .contentShape(Capsule())
                             .disabled(!coordinator.engine.quietStartQueue.isEmpty)
 
-                            Button("Already done") {
+                            Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
+                                .buttonStyle(.bordered)
+
+                            Button("Complete") {
                                 coordinator.resolveAlert(id: item.id, action: .complete)
                             }
                             .buttonStyle(.bordered)
 
                         } else {
+                            Button("Skip") { coordinator.resolveAlert(id: item.id, action: .skip) }
+                                .buttonStyle(.bordered)
+
                             Button {
                                 coordinator.resolveAlert(id: item.id, action: .complete)
                             } label: {
@@ -251,8 +276,8 @@ struct FullScreenAlertView: View {
 
                     if isPrimaryDisplay {
                         Text(isQuietCountdown
-                            ? "Space / Return to Already done"
-                            : (item.hasFirstStep ? "Space / Return to Start 2 min" : "Space / Return to Complete"))
+                            ? "Return / Enter to Complete · available after 1 second"
+                            : (coordinator.offersQuietStart(for: item) ? "Return / Enter to Start 2 min · available after 1 second" : "Return / Enter to Complete · available after 1 second"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(inkMuted)
                             .padding(.bottom, 26)

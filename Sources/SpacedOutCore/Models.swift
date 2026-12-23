@@ -35,6 +35,8 @@ public enum AccentPreset: String, Codable, Sendable, CaseIterable, Identifiable 
 }
 
 public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
+    static let helpStartDurationSeconds: TimeInterval = 120
+
     public let id: UUID
     public var title: String
     public var durationSeconds: Int
@@ -53,6 +55,10 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
     public var firstStep: String?
     public var privateReason: String?
     public var helpStartChosenAt: Date?
+    public var dueAt: Date?
+    /// Time the first native notification request was submitted; it does not prove OS display.
+    public var alertShownAt: Date?
+    public var firstActionAt: Date?
 
     public init(
         id: UUID = UUID(),
@@ -72,7 +78,10 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         preAlertSent: Bool = false,
         firstStep: String? = nil,
         privateReason: String? = nil,
-        helpStartChosenAt: Date? = nil
+        helpStartChosenAt: Date? = nil,
+        dueAt: Date? = nil,
+        alertShownAt: Date? = nil,
+        firstActionAt: Date? = nil
     ) {
         self.id = id
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,6 +101,9 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         self.firstStep = Self.cleanedOptional(firstStep)
         self.privateReason = Self.cleanedOptional(privateReason)
         self.helpStartChosenAt = helpStartChosenAt
+        self.dueAt = dueAt
+        self.alertShownAt = alertShownAt
+        self.firstActionAt = firstActionAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -115,7 +127,10 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
             preAlertSent: try c.decodeIfPresent(Bool.self, forKey: .preAlertSent) ?? false,
             firstStep: try c.decodeIfPresent(String.self, forKey: .firstStep),
             privateReason: try c.decodeIfPresent(String.self, forKey: .privateReason),
-            helpStartChosenAt: try c.decodeIfPresent(Date.self, forKey: .helpStartChosenAt)
+            helpStartChosenAt: try c.decodeIfPresent(Date.self, forKey: .helpStartChosenAt),
+            dueAt: try c.decodeIfPresent(Date.self, forKey: .dueAt),
+            alertShownAt: try c.decodeIfPresent(Date.self, forKey: .alertShownAt),
+            firstActionAt: try c.decodeIfPresent(Date.self, forKey: .firstActionAt)
         )
     }
 
@@ -140,12 +155,18 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
 
     public func startState(at now: Date) -> ReminderStartState {
         guard let helpStartChosenAt else { return .notStarted }
-        return now.timeIntervalSince(helpStartChosenAt) < 120 ? .quietCountdown : .inProgress
+        if status == .paused {
+            return (pausedRemainingSeconds ?? 0) > 0 ? .quietCountdown : .inProgress
+        }
+        return now.timeIntervalSince(helpStartChosenAt) < Self.helpStartDurationSeconds ? .quietCountdown : .inProgress
     }
 
     public func helpStartRemainingSeconds(at now: Date) -> TimeInterval? {
         guard let helpStartChosenAt else { return nil }
-        return max(0, helpStartChosenAt.addingTimeInterval(120).timeIntervalSince(now))
+        if status == .paused {
+            return max(0, pausedRemainingSeconds ?? 0)
+        }
+        return max(0, helpStartChosenAt.addingTimeInterval(Self.helpStartDurationSeconds).timeIntervalSince(now))
     }
 
     public func formattedTargetDate(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -191,10 +212,11 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         switch status {
         case .paused:
             let rem = max(0, pausedRemainingSeconds ?? total)
-            return min(1.0, max(0.0, 1.0 - rem / total))
+            let progressDuration = helpStartChosenAt == nil ? total : Self.helpStartDurationSeconds
+            return min(1.0, max(0.0, 1.0 - rem / progressDuration))
         case .active:
             if let helpStartRemaining = helpStartRemainingSeconds(at: now) {
-                return min(1.0, max(0.0, 1.0 - helpStartRemaining / 120))
+                return min(1.0, max(0.0, 1.0 - helpStartRemaining / Self.helpStartDurationSeconds))
             }
             let rem = max(0, targetDate.timeIntervalSince(now))
             return min(1.0, max(0.0, 1.0 - rem / total))
@@ -233,6 +255,16 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
 public enum HistoryOutcome: String, Codable, Sendable, CaseIterable {
     case completed
     case dismissed
+    case skipped
+
+    /// The single user-facing label for an outcome. Used by History, exports, and tests (Phase 8, E).
+    public var label: String {
+        switch self {
+        case .completed: return "Completed"
+        case .skipped: return "Skipped"
+        case .dismissed: return "Dismissed"
+        }
+    }
 }
 
 public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
@@ -245,6 +277,10 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
     public let outcome: HistoryOutcome
     public let snoozeCount: Int
     public let accent: AccentPreset
+    public let dueAt: Date?
+    /// Seconds from first notification request submission to the reminder's first recorded user action.
+    public let timeToActionSeconds: Int?
+    public let hadFirstStep: Bool?
 
     public init(
         id: UUID = UUID(),
@@ -255,7 +291,10 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
         finishedAt: Date,
         outcome: HistoryOutcome,
         snoozeCount: Int,
-        accent: AccentPreset = .mint
+        accent: AccentPreset = .mint,
+        dueAt: Date? = nil,
+        timeToActionSeconds: Int? = nil,
+        hadFirstStep: Bool? = nil
     ) {
         self.id = id
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -266,24 +305,63 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
         self.outcome = outcome
         self.snoozeCount = max(0, snoozeCount)
         self.accent = accent
+        self.dueAt = dueAt
+        self.timeToActionSeconds = timeToActionSeconds.map { max(0, $0) }
+        self.hadFirstStep = hadFirstStep
     }
 
     public var displayTitle: String {
         title.isEmpty ? "Quick Reminder" : title
+    }
+
+    /// Lenient decode (Phase 5, D). Missing optional fields get explicit defaults, so older and partly written records still load.
+    /// `createdAt`, `finishedAt`, and `outcome` stay required: an unreadable outcome is never guessed as completed.
+    /// Missing elapsed time is derived from the two timestamps.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let createdAt = try c.decode(Date.self, forKey: .createdAt)
+        let finishedAt = try c.decode(Date.self, forKey: .finishedAt)
+        let outcome = try c.decode(HistoryOutcome.self, forKey: .outcome)
+        let derivedElapsed = max(0, Int(finishedAt.timeIntervalSince(createdAt).rounded()))
+        let actual = try c.decodeIfPresent(Int.self, forKey: .actualElapsedSeconds) ?? derivedElapsed
+        self.init(
+            id: try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
+            title: try c.decodeIfPresent(String.self, forKey: .title) ?? "",
+            plannedDurationSeconds: try c.decodeIfPresent(Int.self, forKey: .plannedDurationSeconds) ?? max(1, actual),
+            actualElapsedSeconds: actual,
+            createdAt: createdAt,
+            finishedAt: finishedAt,
+            outcome: outcome,
+            snoozeCount: try c.decodeIfPresent(Int.self, forKey: .snoozeCount) ?? 0,
+            accent: (try? c.decodeIfPresent(AccentPreset.self, forKey: .accent)) ?? .mint,
+            dueAt: try c.decodeIfPresent(Date.self, forKey: .dueAt),
+            timeToActionSeconds: try c.decodeIfPresent(Int.self, forKey: .timeToActionSeconds),
+            hadFirstStep: try c.decodeIfPresent(Bool.self, forKey: .hadFirstStep)
+        )
     }
 }
 
 public struct DailyFocusStats: Equatable, Sendable {
     public let completedCount: Int
     public let dismissedCount: Int
+    /// Clock minutes from creation to Complete, summed in whole seconds and rounded down. Not focus time (Phase 5, C).
     public let totalElapsedMinutes: Int
     public let noSnoozeCount: Int
+    /// Reminders the user chose to Skip today. Skips are never counted as completed.
+    public let skippedCount: Int
 
-    public init(completedCount: Int, dismissedCount: Int, totalElapsedMinutes: Int, noSnoozeCount: Int) {
+    public init(
+        completedCount: Int,
+        dismissedCount: Int,
+        totalElapsedMinutes: Int,
+        noSnoozeCount: Int,
+        skippedCount: Int = 0
+    ) {
         self.completedCount = completedCount
         self.dismissedCount = dismissedCount
         self.totalElapsedMinutes = totalElapsedMinutes
         self.noSnoozeCount = noSnoozeCount
+        self.skippedCount = skippedCount
     }
 
     public var noSnoozePercentage: Int {
@@ -368,20 +446,20 @@ public enum NotificationStyle: String, Codable, Sendable, CaseIterable, Identifi
 
     public var title: String {
         switch self {
-        case .fullScreen: return "Full-Screen Until Complete"
-        case .fullScreenWithPreAlert: return "Full-Screen + Pre-Alert"
-        case .bannerOnly: return "Standard Notification Banner"
+        case .fullScreen: return "Native Banner + Widget (formerly Full-Screen)"
+        case .fullScreenWithPreAlert: return "Pre-Alert + Native Banner + Widget"
+        case .bannerOnly: return "Standard Native Banner + Widget"
         }
     }
 
     public var description: String {
         switch self {
         case .fullScreen:
-            return "Covers all displays until you mark the reminder complete."
+            return "This legacy Full-Screen selection now uses native notification banners and the floating widget so other apps remain usable."
         case .fullScreenWithPreAlert:
-            return "Shows a countdown nudge before the full-screen alert."
+            return "Shows a countdown nudge before a native notification banner. The floating widget remains actionable; other apps stay usable."
         case .bannerOnly:
-            return "Uses native macOS notifications without a full-screen overlay."
+            return "Uses standard native macOS notification banners and the floating widget. Alerts never block other apps."
         }
     }
 }
@@ -469,6 +547,7 @@ public enum ActivityEventKind: String, Codable, Sendable, CaseIterable {
     case triggered
     case completed
     case dismissed
+    case skipped
     case deleted
     case recoveredAfterRestart
     case externalSyncUpdated
@@ -487,6 +566,7 @@ public enum ActivityEventKind: String, Codable, Sendable, CaseIterable {
         case .triggered: return "Due"
         case .completed: return "Completed"
         case .dismissed: return "Dismissed"
+        case .skipped: return "Skipped"
         case .deleted: return "Removed"
         case .recoveredAfterRestart: return "Restart Recovery"
         case .externalSyncUpdated: return "Apple Sync"
@@ -497,7 +577,7 @@ public enum ActivityEventKind: String, Codable, Sendable, CaseIterable {
 
     public var category: ActivityLogCategory {
         switch self {
-        case .created, .paused, .resumed, .triggered, .startChosen, .completed, .dismissed, .deleted:
+        case .created, .paused, .resumed, .triggered, .startChosen, .completed, .dismissed, .skipped, .deleted:
             return .timers
         case .edited, .adjusted, .snoozed:
             return .edits
@@ -543,6 +623,19 @@ public struct ActivityLogEntry: Identifiable, Codable, Equatable, Sendable {
         self.reminderTitle = trimmed.isEmpty ? "Quick Reminder" : trimmed
         self.details = details
     }
+
+    /// Lenient decode (Phase 5, D). Missing id, title, or details get defaults; kind and timestamp stay required.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
+            timestamp: try c.decode(Date.self, forKey: .timestamp),
+            kind: try c.decode(ActivityEventKind.self, forKey: .kind),
+            reminderID: try c.decodeIfPresent(UUID.self, forKey: .reminderID),
+            reminderTitle: try c.decodeIfPresent(String.self, forKey: .reminderTitle) ?? "",
+            details: try c.decodeIfPresent(String.self, forKey: .details) ?? ""
+        )
+    }
 }
 
 public struct AppSettings: Codable, Equatable, Sendable {
@@ -568,6 +661,23 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var accountabilityWatchdogEnabled: Bool
     public var widgetOrigin: SavedPoint?
     public var launchAtLogin: Bool
+    public var alertIntensity: AlertIntensity
+    public var quietStartMode: QuietStartMode
+    /// Retention for history and activity-log entries. `.keepForever` (default) removes nothing (Phase 5, D).
+    public var dataRetention: DataRetentionPeriod
+
+    /// Whether the countdown nudge runs before the due time. Derived from the legacy `notificationStyle`, so existing
+    /// settings keep their behavior. `alertIntensity` and `quietStartMode` never change it.
+    public var preAlertCountdownEnabled: Bool {
+        notificationStyle == .fullScreenWithPreAlert
+    }
+
+    /// Turning the countdown on or off writes only the pre-alert meaning of `notificationStyle`.
+    /// Setting it to its current value (for example, turning off a legacy `.fullScreen` value) changes nothing.
+    public mutating func setPreAlertCountdownEnabled(_ enabled: Bool) {
+        guard enabled != preAlertCountdownEnabled else { return }
+        notificationStyle = enabled ? .fullScreenWithPreAlert : .bannerOnly
+    }
 
     public init(
         displayMode: DisplayMode = .widgetAndMenuBar,
@@ -591,7 +701,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         appleCalendarName: String = "SpacedOut",
         accountabilityWatchdogEnabled: Bool = true,
         widgetOrigin: SavedPoint? = nil,
-        launchAtLogin: Bool = false
+        launchAtLogin: Bool = false,
+        alertIntensity: AlertIntensity = .prominent,
+        quietStartMode: QuietStartMode = .nonblocking,
+        dataRetention: DataRetentionPeriod = .keepForever
     ) {
         self.displayMode = displayMode
         self.themeMode = themeMode
@@ -615,11 +728,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.accountabilityWatchdogEnabled = accountabilityWatchdogEnabled
         self.widgetOrigin = widgetOrigin
         self.launchAtLogin = launchAtLogin
+        self.alertIntensity = alertIntensity
+        self.quietStartMode = quietStartMode
+        self.dataRetention = dataRetention
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = AppSettings()
+        let decodedNotificationStyle = try c.decodeIfPresent(NotificationStyle.self, forKey: .notificationStyle) ?? defaults.notificationStyle
+        // Lenient for the U1 fields: an unknown or missing value migrates from the legacy style instead of failing the whole settings file.
+        let storedIntensity = try? c.decodeIfPresent(AlertIntensity.self, forKey: .alertIntensity)
+        let storedQuietStart = try? c.decodeIfPresent(QuietStartMode.self, forKey: .quietStartMode)
+        // An unknown or missing retention value keeps everything, so no data is removed by surprise.
+        let storedRetention = try? c.decodeIfPresent(DataRetentionPeriod.self, forKey: .dataRetention)
         self.init(
             displayMode: try c.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? defaults.displayMode,
             themeMode: try c.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? defaults.themeMode,
@@ -627,7 +749,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
             widgetOpacity: try c.decodeIfPresent(Double.self, forKey: .widgetOpacity) ?? defaults.widgetOpacity,
             alwaysOnTop: try c.decodeIfPresent(Bool.self, forKey: .alwaysOnTop) ?? defaults.alwaysOnTop,
             showDockIcon: try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? defaults.showDockIcon,
-            notificationStyle: try c.decodeIfPresent(NotificationStyle.self, forKey: .notificationStyle) ?? defaults.notificationStyle,
+            notificationStyle: decodedNotificationStyle,
             preAlertSeconds: try c.decodeIfPresent(Int.self, forKey: .preAlertSeconds) ?? defaults.preAlertSeconds,
             presentationSafeMode: try c.decodeIfPresent(Bool.self, forKey: .presentationSafeMode) ?? defaults.presentationSafeMode,
             soundEnabled: try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? defaults.soundEnabled,
@@ -642,13 +764,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
             appleCalendarName: try c.decodeIfPresent(String.self, forKey: .appleCalendarName) ?? defaults.appleCalendarName,
             accountabilityWatchdogEnabled: try c.decodeIfPresent(Bool.self, forKey: .accountabilityWatchdogEnabled) ?? defaults.accountabilityWatchdogEnabled,
             widgetOrigin: try c.decodeIfPresent(SavedPoint.self, forKey: .widgetOrigin),
-            launchAtLogin: try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
+            launchAtLogin: try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin,
+            alertIntensity: storedIntensity ?? AlertIntensity.migratedFromLegacyStyle(decodedNotificationStyle),
+            quietStartMode: storedQuietStart ?? defaults.quietStartMode,
+            dataRetention: storedRetention ?? defaults.dataRetention
         )
     }
 }
 
 public struct PersistedState: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
     public var schemaVersion: Int
     public var reminders: [ReminderItem]
@@ -701,5 +826,73 @@ public struct PendingSyncDeletion: Codable, Equatable, Identifiable, Sendable {
         self.id = id
         self.reminderID = reminderID
         self.calendarEventID = calendarEventID
+    }
+}
+
+/// Deterministic policy for the alert's Return/Enter keyboard shortcut.
+public struct AlertKeyboardActivationGuard: Sendable {
+    private var alertID: UUID?
+    private var presentedAt: Date = .distantPast
+    public let guardDuration: TimeInterval
+
+    public init(guardDuration: TimeInterval = 1) {
+        self.guardDuration = max(0, guardDuration)
+    }
+
+    public mutating func present(alertID: UUID, at now: Date) {
+        self.alertID = alertID
+        presentedAt = now
+    }
+
+    public mutating func shouldActivate(
+        keyCode: UInt16,
+        isRepeat: Bool,
+        modifiersAreEmpty: Bool,
+        alertID: UUID,
+        now: Date
+    ) -> Bool {
+        if self.alertID != alertID {
+            self.alertID = alertID
+            presentedAt = now
+            return false
+        }
+        guard now.timeIntervalSince(presentedAt) >= guardDuration,
+              !isRepeat, modifiersAreEmpty else { return false }
+        return keyCode == 36 || keyCode == 76
+    }
+}
+
+/// Associates each notification request with the latest attempt for a reminder so stale callbacks cannot mutate newer attempts.
+public struct NotificationSubmissionTokens: Sendable {
+    private var tokens: [UUID: UUID] = [:]
+
+    public init() {}
+
+    public mutating func begin(for reminderID: UUID) -> UUID {
+        let token = UUID()
+        tokens[reminderID] = token
+        return token
+    }
+
+    public func isCurrent(_ token: UUID, for reminderID: UUID) -> Bool {
+        tokens[reminderID] == token
+    }
+
+    public mutating func remove(for reminderID: UUID) {
+        tokens.removeValue(forKey: reminderID)
+    }
+
+    public mutating func retain(only reminderIDs: Set<UUID>) {
+        tokens = tokens.filter { reminderIDs.contains($0.key) }
+    }
+}
+
+public enum AlertQueueResolutionPolicy {
+    public static func permitsQueuedResolution(
+        reminderID: UUID,
+        currentAlertID: UUID?,
+        triggeredReminderIDs: Set<UUID>
+    ) -> Bool {
+        currentAlertID == reminderID || triggeredReminderIDs.contains(reminderID)
     }
 }

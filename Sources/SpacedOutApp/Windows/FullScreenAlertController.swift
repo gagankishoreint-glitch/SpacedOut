@@ -14,6 +14,8 @@ final class FullScreenAlertController {
     private var closingWindows: [FullScreenAlertPanel] = []
     private var localKeyMonitor: Any?
     private var screenObserver: NSObjectProtocol?
+    private var keyboardGuard = AlertKeyboardActivationGuard()
+    private var keyboardGuardAlertID: UUID?
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -21,14 +23,20 @@ final class FullScreenAlertController {
 
     func showOrUpdate() {
         guard coordinator.currentAlertItem != nil else {
+            keyboardGuardAlertID = nil
             dismissAll()
             return
         }
 
+        let alertID = coordinator.currentAlertItem?.id
         if windows.isEmpty {
             buildWindowsForAllScreens()
             installKeyMonitor()
             observeScreenChanges()
+        }
+        if let alertID, keyboardGuardAlertID != alertID {
+            keyboardGuardAlertID = alertID
+            keyboardGuard.present(alertID: alertID, at: Date())
         }
     }
 
@@ -61,22 +69,34 @@ final class FullScreenAlertController {
     }
 
     private func buildWindowsForAllScreens() {
+        // One card per connected display (see AlertPlacementPolicy). Every display gets a card.
         let screens = NSScreen.screens
-        guard !screens.isEmpty else { return }
+        let displays = screens.map { screen in
+            AlertDisplayArea(
+                x: screen.visibleFrame.minX,
+                y: screen.visibleFrame.minY,
+                width: screen.visibleFrame.width,
+                height: screen.visibleFrame.height
+            )
+        }
+        let cardFrames = AlertPlacementPolicy.cardFrames(for: displays)
+        guard !cardFrames.isEmpty else { return }
 
         let appearance = SpacedTheme.nsAppearance(for: coordinator.engine.settings.themeMode)
         var created: [FullScreenAlertPanel] = []
 
-        for (index, screen) in screens.enumerated() {
+        for (index, placed) in cardFrames.enumerated() {
+            let cardFrame = NSRect(x: placed.x, y: placed.y, width: placed.width, height: placed.height)
             let panel = FullScreenAlertPanel(
-                contentRect: screen.frame,
+                contentRect: cardFrame,
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
-            panel.setFrame(screen.frame, display: false)
-            panel.level = .screenSaver
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            panel.setFrame(cardFrame, display: false)
+            panel.level = .floating
+            panel.ignoresMouseEvents = false
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
@@ -88,9 +108,6 @@ final class FullScreenAlertController {
                 .environment(coordinator)
             panel.contentView = NSHostingView(rootView: view)
             panel.orderFrontRegardless()
-            if index == 0 {
-                panel.makeKey()
-            }
             created.append(panel)
         }
 
@@ -120,6 +137,8 @@ final class FullScreenAlertController {
                 }
                 self.windows.removeAll()
                 self.buildWindowsForAllScreens()
+                self.keyboardGuardAlertID = nil
+                self.showOrUpdate()
             }
         }
     }
@@ -131,20 +150,22 @@ final class FullScreenAlertController {
                 return event
             }
 
-            guard !event.isARepeat else { return nil }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard modifiers.isEmpty else { return nil }
-
-            switch event.keyCode {
-            case 36, 76, 49: // return / enter / space
-                self.coordinator.resolveAlert(
-                    id: current.id,
-                    action: self.coordinator.primaryAlertAction(for: current)
-                )
-                return nil
-            default:
-                return nil
-            }
+            guard modifiers.isEmpty,
+                  [36, 76, 49].contains(event.keyCode) else { return event }
+            let shouldActivate = self.keyboardGuard.shouldActivate(
+                keyCode: event.keyCode,
+                isRepeat: event.isARepeat,
+                modifiersAreEmpty: true,
+                alertID: current.id,
+                now: Date()
+            )
+            guard shouldActivate else { return nil }
+            self.coordinator.resolveAlert(
+                id: current.id,
+                action: self.coordinator.primaryAlertAction(for: current)
+            )
+            return nil
         }
     }
 

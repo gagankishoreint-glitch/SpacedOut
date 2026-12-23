@@ -20,6 +20,7 @@ final class MockSyncProvider: AppleSyncProviding {
     var createdCount = 0
     var updatedCount = 0
     var completedCount = 0
+    var snapshotFetchCount = 0
     var deletedPairs: [(reminderID: String?, calendarEventID: String?)] = []
     var snapshotsByID: [UUID: ExternalSyncSnapshot] = [:]
     var deletionError: String?
@@ -46,7 +47,8 @@ final class MockSyncProvider: AppleSyncProviding {
     }
 
     func fetchExternalSnapshot(for reminder: ReminderItem) async -> ExternalSyncSnapshot? {
-        snapshotsByID[reminder.id]
+        snapshotFetchCount += 1
+        return snapshotsByID[reminder.id]
     }
 }
 
@@ -64,17 +66,314 @@ private final class LoadFailingStore: StatePersisting, @unchecked Sendable {
 
 @MainActor
 final class TimerEngineTests: XCTestCase {
-    func test_B9_farFutureISODateClampsScheduledTarget() {
+    func testSkippedOutcomePersistsOnceWithoutCompletionOrSyncDeletion() async throws {
+        let clock = MutableTestClock()
+        let store = InMemoryStateStore()
+        let provider = MockSyncProvider()
+        let engine = TimerEngine(clock: clock, store: store, syncProvider: provider)
+        let reminder = engine.createReminder(
+            title: "Skip me",
+            durationSeconds: 60,
+            targetDate: clock.now.addingTimeInterval(60)
+        )
+        engine.updateSettings { $0.appleRemindersSyncEnabled = true }
+        engine.updateSettings { $0.appleCalendarSyncEnabled = true }
+        engine.setExternalSyncIDs(
+            SyncIdentifiers(reminderID: "external-reminder", calendarEventID: "external-event"),
+            for: reminder.id
+        )
+        clock.advance(by: 60)
+        XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [reminder.id])
+
+        engine.skipReminder(id: reminder.id)
+        engine.skipReminder(id: reminder.id)
+
+        XCTAssertTrue(engine.triggeredQueue.isEmpty)
+        XCTAssertTrue(engine.reminders.isEmpty)
+        XCTAssertEqual(engine.history.filter { $0.title == "Skip me" }.count, 1)
+        XCTAssertEqual(engine.history.first?.outcome, .skipped)
+        XCTAssertEqual(engine.dailyStats().completedCount, 0)
+        XCTAssertTrue(provider.deletedPairs.isEmpty)
+        XCTAssertEqual(provider.completedCount, 0)
+
+        let restored = TimerEngine(clock: clock, store: store, syncProvider: provider)
+        XCTAssertEqual(restored.history.filter { $0.title == "Skip me" }.count, 1)
+        XCTAssertEqual(restored.history.first?.outcome, .skipped)
+        XCTAssertFalse(restored.reminders.contains { $0.id == reminder.id })
+        _ = await restored.reconcileAllFromSyncProvider()
+        _ = await restored.reconcileAllFromSyncProvider()
+        restored.applyExternalSnapshot(
+            ExternalSyncSnapshot(reminderExists: true, calendarEventExists: true),
+            for: reminder.id
+        )
+        XCTAssertFalse(restored.reminders.contains { $0.id == reminder.id })
+        XCTAssertEqual(restored.history.first?.outcome, .skipped)
+        XCTAssertEqual(provider.completedCount, 0)
+        XCTAssertEqual(provider.snapshotFetchCount, 0)
+        XCTAssertTrue(provider.deletedPairs.isEmpty)
+    }
+
+    func testPhase2TimingInstrumentationPersistsAndCapturesFirstAction() throws {
+        let clock = MutableTestClock()
+        let store = InMemoryStateStore()
+        let engine = TimerEngine(clock: clock, store: store)
+        let reminder = engine.createReminder(title: "Instrumented", durationSeconds: 30)
+        engine.updateReminder(id: reminder.id, firstStep: "Begin")
+        let scheduledDueAt = reminder.targetDate
+
+        clock.advance(by: 31)
+        XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [reminder.id])
+        let firstSubmissionAt = try XCTUnwrap(engine.recordNotificationSubmission(for: reminder.id))
+        XCTAssertEqual(engine.recordNotificationSubmission(for: reminder.id), firstSubmissionAt)
+        engine.clearAlertSubmissionTimestampAfterFailure(for: reminder.id)
+        XCTAssertNil(engine.reminders.first?.alertShownAt)
+        clock.advance(by: 1)
+        let submittedAt = try XCTUnwrap(engine.recordNotificationSubmission(for: reminder.id))
+        XCTAssertNotEqual(submittedAt, firstSubmissionAt)
+        clock.advance(by: 4)
+        engine.skipReminder(id: reminder.id)
+
+        let entry = try XCTUnwrap(engine.history.first)
+        XCTAssertEqual(entry.outcome, .skipped)
+        XCTAssertEqual(entry.dueAt, scheduledDueAt)
+        XCTAssertEqual(entry.timeToActionSeconds, 4)
+        XCTAssertEqual(entry.hadFirstStep, true)
+
+        let restarted = TimerEngine(clock: clock, store: store)
+        XCTAssertEqual(restarted.history.first?.dueAt, scheduledDueAt)
+        XCTAssertEqual(restarted.history.first?.timeToActionSeconds, 4)
+        XCTAssertEqual(restarted.history.first?.hadFirstStep, true)
+    }
+
+    func testFirstActionTimingIsCapturedForStartSnoozeCompleteAndDismiss() throws {
+        func makeDueReminder(_ title: String, firstStep: String? = nil) -> (MutableTestClock, TimerEngine, ReminderItem) {
+            let clock = MutableTestClock()
+            let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+            let item = engine.createReminder(
+                title: title,
+                durationSeconds: 20,
+                targetDate: clock.now.addingTimeInterval(20)
+            )
+            if let firstStep { engine.updateReminder(id: item.id, firstStep: firstStep) }
+            clock.advance(by: 21)
+            _ = engine.evaluateDueReminders()
+            _ = engine.recordNotificationSubmission(for: item.id)
+            return (clock, engine, item)
+        }
+
+        let (startClock, startEngine, starting) = makeDueReminder("Start timing", firstStep: "Begin")
+        startClock.advance(by: 3)
+        XCTAssertTrue(startEngine.startHelpTimer(id: starting.id))
+        startClock.advance(by: 120)
+        startEngine.completeReminder(id: starting.id)
+        XCTAssertEqual(startEngine.history.first?.timeToActionSeconds, 3)
+
+        let (snoozeClock, snoozeEngine, snoozed) = makeDueReminder("Snooze timing")
+        snoozeClock.advance(by: 2)
+        snoozeEngine.snoozeReminder(id: snoozed.id, addedSeconds: 10)
+        XCTAssertNotNil(snoozeEngine.reminders.first?.firstActionAt)
+        snoozeClock.advance(by: 10)
+        _ = snoozeEngine.evaluateDueReminders()
+        snoozeEngine.skipReminder(id: snoozed.id)
+        XCTAssertEqual(snoozeEngine.history.first?.timeToActionSeconds, 2)
+
+        let (completeClock, completeEngine, completing) = makeDueReminder("Complete timing")
+        completeClock.advance(by: 4)
+        completeEngine.completeReminder(id: completing.id)
+        XCTAssertEqual(completeEngine.history.first?.timeToActionSeconds, 4)
+
+        let (dismissClock, dismissEngine, dismissing) = makeDueReminder("Dismiss timing")
+        dismissClock.advance(by: 5)
+        dismissEngine.dismissReminder(id: dismissing.id)
+        XCTAssertEqual(dismissEngine.history.first?.timeToActionSeconds, 5)
+    }
+
+    func testPhase2DueSnoozeSkipAndStartingOutcomes() throws {
+        let clock = MutableTestClock()
+        let store = InMemoryStateStore()
+        let engine = TimerEngine(clock: clock, store: store)
+
+        let snoozed = engine.createReminder(title: "Snooze then skip", durationSeconds: 10)
+        clock.advance(by: 11)
+        XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [snoozed.id])
+        engine.snoozeReminder(id: snoozed.id, addedSeconds: 5)
+        XCTAssertTrue(engine.triggeredQueue.isEmpty)
+        clock.advance(by: 5)
+        XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [snoozed.id])
+        engine.skipReminder(id: snoozed.id)
+        XCTAssertEqual(engine.history.first(where: { $0.title == "Snooze then skip" })?.outcome, .skipped)
+
+        let completed = engine.createReminder(title: "Start and complete", durationSeconds: 10)
+        engine.updateReminder(id: completed.id, firstStep: "Begin")
+        clock.advance(by: 11)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: completed.id))
+        engine.togglePause(id: completed.id)
+        let paused = try XCTUnwrap(engine.reminders.first { $0.id == completed.id })
+        XCTAssertEqual(paused.startState(at: clock.now), .quietCountdown)
+        engine.togglePause(id: completed.id)
+        XCTAssertEqual(engine.reminders.first { $0.id == completed.id }?.startState(at: clock.now), .quietCountdown)
+        engine.completeReminder(id: completed.id)
+        XCTAssertEqual(engine.history.first(where: { $0.title == "Start and complete" })?.outcome, .completed)
+
+        let skipped = engine.createReminder(title: "Start and skip", durationSeconds: 10)
+        engine.updateReminder(id: skipped.id, firstStep: "Begin")
+        clock.advance(by: 11)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: skipped.id))
+        engine.skipReminder(id: skipped.id)
+        XCTAssertEqual(engine.history.first(where: { $0.title == "Start and skip" })?.outcome, .skipped)
+        XCTAssertEqual(engine.history.filter { $0.title == "Start and skip" }.count, 1)
+    }
+
+    func testSimultaneousDueQueueAdvancesInDueOrderAfterActions() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let later = engine.createReminder(title: "Second due", durationSeconds: 40, targetDate: clock.now.addingTimeInterval(40))
+        let earliest = engine.createReminder(title: "First due", durationSeconds: 20, targetDate: clock.now.addingTimeInterval(20))
+        let last = engine.createReminder(title: "Third due", durationSeconds: 60, targetDate: clock.now.addingTimeInterval(60))
+
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [earliest.id, later.id, last.id])
+        engine.skipReminder(id: earliest.id)
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [later.id, last.id])
+        engine.completeReminder(id: later.id)
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [last.id])
+    }
+
+    func testPausedStartingStateSurvivesRestartAndResumesWithoutRealert() throws {
+        let clock = MutableTestClock()
+        let store = InMemoryStateStore()
+        let engine = TimerEngine(clock: clock, store: store)
+        let reminder = engine.createReminder(title: "Paused start", durationSeconds: 30)
+        engine.updateReminder(id: reminder.id, firstStep: "Begin")
+        clock.advance(by: 31)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+        clock.advance(by: 12)
+        engine.togglePause(id: reminder.id)
+
+        let restored = TimerEngine(clock: clock, store: store)
+        let paused = try XCTUnwrap(restored.reminders.first { $0.id == reminder.id })
+        XCTAssertEqual(paused.status, .paused)
+        XCTAssertEqual(paused.startState(at: clock.now), .quietCountdown)
+        XCTAssertEqual(paused.remainingSeconds(at: clock.now), 108, accuracy: 0.01)
+        XCTAssertTrue(restored.triggeredQueue.isEmpty)
+
+        restored.togglePause(id: reminder.id)
+        XCTAssertTrue(restored.triggeredQueue.isEmpty)
+        XCTAssertEqual(restored.quietStartQueue.map(\.id), [reminder.id])
+    }
+
+    func testSchemaV3FixtureMigratesToV4WithoutLosingHistory() throws {
+        let fixture = """
+        {
+          "schemaVersion": 3,
+          "history": [{
+            "id": "11111111-1111-1111-1111-111111111111",
+            "title": "Legacy completed",
+            "plannedDurationSeconds": 60,
+            "actualElapsedSeconds": 65,
+            "createdAt": "2026-12-20T10:00:00Z",
+            "finishedAt": "2026-12-20T10:01:05Z",
+            "outcome": "completed",
+            "snoozeCount": 0,
+            "accent": "mint"
+          }]
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let v3State = try decoder.decode(PersistedState.self, from: fixture)
+        let store = InMemoryStateStore(initialState: v3State)
+
+        let migrated = TimerEngine(clock: MutableTestClock(), store: store)
+
+        XCTAssertEqual(PersistedState.currentSchemaVersion, 4)
+        XCTAssertEqual(try store.load().schemaVersion, 4)
+        XCTAssertEqual(migrated.history.count, 1)
+        XCTAssertEqual(migrated.history.first?.outcome, .completed)
+        XCTAssertNil(migrated.history.first?.dueAt)
+        XCTAssertNil(migrated.history.first?.timeToActionSeconds)
+        XCTAssertNil(migrated.history.first?.hadFirstStep)
+    }
+
+    func testNotificationSubmissionTokenIgnoresStaleFailureCallback() {
+        var tokens = NotificationSubmissionTokens()
+        let reminderID = UUID()
+        let attemptA = tokens.begin(for: reminderID)
+
+        // The reminder actioned/re-triggered, so a newer submission supersedes attempt A.
+        tokens.remove(for: reminderID)
+        let attemptB = tokens.begin(for: reminderID)
+
+        XCTAssertFalse(tokens.isCurrent(attemptA, for: reminderID))
+        XCTAssertTrue(tokens.isCurrent(attemptB, for: reminderID))
+        tokens.remove(for: reminderID)
+        XCTAssertFalse(tokens.isCurrent(attemptB, for: reminderID))
+    }
+
+    func testQueuedNotificationSkipAllowsNonCurrentTriggeredReminderOnly() {
+        let current = UUID()
+        let queued = UUID()
+        let unrelated = UUID()
+        let triggered = Set([queued, unrelated])
+
+        XCTAssertTrue(AlertQueueResolutionPolicy.permitsQueuedResolution(
+            reminderID: queued,
+            currentAlertID: current,
+            triggeredReminderIDs: triggered
+        ))
+        XCTAssertTrue(AlertQueueResolutionPolicy.permitsQueuedResolution(
+            reminderID: current,
+            currentAlertID: current,
+            triggeredReminderIDs: []
+        ))
+        XCTAssertFalse(AlertQueueResolutionPolicy.permitsQueuedResolution(
+            reminderID: unrelated,
+            currentAlertID: current,
+            triggeredReminderIDs: []
+        ))
+    }
+
+    func testAlertKeyboardGuardRequiresOneSecondAndOnlyReturnOrEnter() {
+        var guardPolicy = AlertKeyboardActivationGuard()
+        let first = UUID()
+        let second = UUID()
+        let shownAt = Date(timeIntervalSince1970: 1_700_000_000)
+        guardPolicy.present(alertID: first, at: shownAt)
+        XCTAssertFalse(guardPolicy.shouldActivate(keyCode: 36, isRepeat: false, modifiersAreEmpty: true, alertID: first, now: shownAt.addingTimeInterval(0.999)))
+        XCTAssertTrue(guardPolicy.shouldActivate(keyCode: 36, isRepeat: false, modifiersAreEmpty: true, alertID: first, now: shownAt.addingTimeInterval(1)))
+        XCTAssertTrue(guardPolicy.shouldActivate(keyCode: 76, isRepeat: false, modifiersAreEmpty: true, alertID: first, now: shownAt.addingTimeInterval(1.1)))
+        XCTAssertFalse(guardPolicy.shouldActivate(keyCode: 49, isRepeat: false, modifiersAreEmpty: true, alertID: first, now: shownAt.addingTimeInterval(2)))
+        XCTAssertFalse(guardPolicy.shouldActivate(keyCode: 36, isRepeat: true, modifiersAreEmpty: true, alertID: first, now: shownAt.addingTimeInterval(2)))
+        XCTAssertFalse(guardPolicy.shouldActivate(keyCode: 36, isRepeat: false, modifiersAreEmpty: false, alertID: first, now: shownAt.addingTimeInterval(2)))
+        XCTAssertFalse(guardPolicy.shouldActivate(keyCode: 36, isRepeat: false, modifiersAreEmpty: true, alertID: second, now: shownAt.addingTimeInterval(2)))
+        XCTAssertFalse(guardPolicy.shouldActivate(keyCode: 36, isRepeat: false, modifiersAreEmpty: true, alertID: second, now: shownAt.addingTimeInterval(2.999)))
+        XCTAssertTrue(guardPolicy.shouldActivate(keyCode: 76, isRepeat: false, modifiersAreEmpty: true, alertID: second, now: shownAt.addingTimeInterval(3)))
+    }
+
+    func test_B9_farFutureTargetClampsScheduledTarget() {
         let clock = MutableTestClock(Date(timeIntervalSince1970: 1_700_000_000))
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let maximumTarget = clock.now.addingTimeInterval(365 * 86_400)
+        let farFutureTarget = clock.now.addingTimeInterval(10 * 365 * 86_400)
 
-        let reminder = engine.createFromQuickInput("9999-12-31 09:00 far future task")
+        let reminder = engine.createReminder(
+            title: "Far future task",
+            durationSeconds: 10 * 365 * 86_400,
+            targetDate: farFutureTarget
+        )
 
-        XCTExpectFailure("B9: a far-future date should schedule no later than the 365-day limit") {
-            XCTAssertLessThanOrEqual(reminder.targetDate, maximumTarget)
-            XCTAssertEqual(reminder.durationSeconds, 365 * 86_400)
-        }
+        XCTAssertEqual(reminder.targetDate.timeIntervalSince1970, maximumTarget.timeIntervalSince1970, accuracy: 0.01)
+        XCTAssertEqual(reminder.durationSeconds, 365 * 86_400)
+
+        let edited = engine.createReminder(title: "Edit far future task", durationSeconds: 60)
+        engine.updateReminder(id: edited.id, targetDate: farFutureTarget)
+        let updated = try! XCTUnwrap(engine.reminders.first { $0.id == edited.id })
+        XCTAssertEqual(updated.targetDate.timeIntervalSince1970, maximumTarget.timeIntervalSince1970, accuracy: 0.01)
+        XCTAssertEqual(updated.durationSeconds, 365 * 86_400)
     }
 
     func testQuickInputEngineUsesSameExplicitLocaleAsParserPreview() {
@@ -118,6 +417,32 @@ final class TimerEngineTests: XCTestCase {
         XCTExpectFailure("S1: elapsed minutes should exclude time spent waiting for the scheduled due time") {
             XCTAssertEqual(stats.totalElapsedMinutes, 0)
         }
+    }
+
+    // Definitional replacement for S1 (Phase 5 C). Not wrapped: the wrapper above stays until
+    // this test passes on macOS CI, then the wrapped test is removed in a follow-up commit.
+    func test_S1_recordedMinutesAreClockTimeAndFocusIsNotRecorded() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+
+        let reminder = engine.createReminder(
+            title: "Scheduled focus session",
+            durationSeconds: 3600,
+            targetDate: clock.now.addingTimeInterval(3600)
+        )
+        clock.advance(by: 3600)
+        XCTAssertEqual(engine.evaluateDueReminders().map(\.id), [reminder.id])
+        engine.completeReminder(id: reminder.id)
+
+        // Resolved in Phase 5 (C). "Recorded minutes" is clock time from creation to Complete, so the
+        // hour spent waiting for the due time counts as recorded clock time. SpacedOut does not record
+        // focus time, so no focus minutes exist to assert. The earlier expectation of 0 assumed a focus measure.
+        let stats = engine.dailyStats(for: clock.now, calendar: calendar)
+        XCTAssertEqual(stats.completedCount, 1)
+        XCTAssertEqual(stats.totalElapsedMinutes, 60)
+        XCTAssertEqual(stats.skippedCount, 0)
     }
 
     func testZeroDriftAcrossSimulatedSleepWakeJump() {
@@ -414,7 +739,7 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(engine.history, [])
     }
 
-    func test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert() {
+    func test_B4_resumingDuringHelpStartDoesNotImmediatelyAlert() throws {
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let reminder = engine.createReminder(title: "Draft outline", durationSeconds: 60)
@@ -426,22 +751,54 @@ final class TimerEngineTests: XCTestCase {
 
         clock.advance(by: 10)
         engine.togglePause(id: reminder.id)
-        XCTAssertEqual(engine.reminders.first { $0.id == reminder.id }?.status, .paused)
+        let paused = try XCTUnwrap(engine.reminders.first { $0.id == reminder.id })
+        XCTAssertEqual(paused.status, .paused)
+        XCTAssertEqual(paused.remainingSeconds(at: clock.now), 110, accuracy: 0.01)
+        XCTAssertEqual(paused.startState(at: clock.now), .quietCountdown)
+        XCTAssertEqual(paused.progressFraction(at: clock.now), 1 - 110.0 / 120.0, accuracy: 0.001)
+        XCTAssertTrue(engine.quietStartQueue.isEmpty)
+        XCTAssertEqual(engine.pausedQuietStartReminders.map(\.id), [reminder.id])
 
         clock.advance(by: 5)
+        XCTAssertEqual(engine.reminders.first { $0.id == reminder.id }?.remainingSeconds(at: clock.now) ?? -1, 110, accuracy: 0.01)
         engine.togglePause(id: reminder.id)
-        XCTAssertEqual(engine.reminders.first { $0.id == reminder.id }?.status, .active)
+        let resumed = try XCTUnwrap(engine.reminders.first { $0.id == reminder.id })
+        XCTAssertEqual(resumed.status, .active)
+        XCTAssertEqual(resumed.remainingSeconds(at: clock.now), 110, accuracy: 0.01)
+        XCTAssertNotNil(resumed.helpStartChosenAt)
+        XCTAssertEqual(engine.quietStartQueue.map(\.id), [reminder.id])
+        XCTAssertTrue(engine.pausedQuietStartReminders.isEmpty)
 
         clock.advance(by: 3)
         let dueAlerts = engine.evaluateDueReminders()
 
-        XCTExpectFailure("B4: resuming during help-start should preserve the quiet countdown without immediately firing a due alert") {
-            XCTAssertTrue(dueAlerts.isEmpty)
-        }
+        XCTAssertTrue(dueAlerts.isEmpty)
+    }
+
+    func testPausedQuietStartDoesNotBlockUnrelatedDueReminder() {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let starting = engine.createReminder(title: "Paused start", durationSeconds: 60)
+        engine.updateReminder(id: starting.id, firstStep: "Open the document")
+
+        clock.advance(by: 61)
+        XCTAssertTrue(engine.evaluateDueReminders().contains { $0.id == starting.id })
+        XCTAssertTrue(engine.startHelpTimer(id: starting.id))
+        engine.togglePause(id: starting.id)
+
+        XCTAssertTrue(engine.quietStartQueue.isEmpty)
+        XCTAssertEqual(engine.pausedQuietStartReminders.map(\.id), [starting.id])
+
+        let unrelated = engine.createReminder(title: "Unrelated due task", durationSeconds: 10)
+        clock.advance(by: 11)
+        let newlyDue = engine.evaluateDueReminders()
+
+        XCTAssertTrue(newlyDue.contains { $0.id == unrelated.id })
+        XCTAssertEqual(engine.triggeredQueue.map(\.id), [unrelated.id])
+        XCTAssertEqual(engine.pausedQuietStartReminders.map(\.id), [starting.id])
     }
 
     func test_B3_externalRescheduleDuringHelpStartIsApplied() async throws {
-        let failureReason = "B3: external reschedule during help-start must clear it so the new time alerts"
         let clock = MutableTestClock()
         let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
         let mockSync = MockSyncProvider()
@@ -467,14 +824,41 @@ final class TimerEngineTests: XCTestCase {
 
         let updated = engine.reminders.first { $0.id == reminder.id }
         XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
-        XCTExpectFailure(failureReason) {
-            XCTAssertNil(updated?.helpStartChosenAt)
+        XCTAssertNil(updated?.helpStartChosenAt)
 
-            // Verify the user-visible behavior: the externally rescheduled reminder alerts at its new due time.
-            clock.advance(by: externalTarget.timeIntervalSince(clock.now) + 1)
-            let dueReminders = engine.evaluateDueReminders()
-            XCTAssertTrue(dueReminders.contains { $0.id == reminder.id })
-        }
+        // Verify the user-visible behavior: the externally rescheduled reminder alerts at its new due time.
+        clock.advance(by: externalTarget.timeIntervalSince(clock.now) + 1)
+        let dueReminders = engine.evaluateDueReminders()
+        XCTAssertTrue(dueReminders.contains { $0.id == reminder.id })
+    }
+
+    func test_B3_externalDueRescheduleClearsHelpStartAndTriggers() async {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let mockSync = MockSyncProvider()
+        engine.attachSyncProvider(mockSync)
+        let reminder = engine.createReminder(title: "Submit report", durationSeconds: 60)
+        engine.updateReminder(id: reminder.id, firstStep: "Open the report")
+        clock.advance(by: 61)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+
+        let externalTarget = clock.now.addingTimeInterval(-120)
+        mockSync.snapshotsByID[reminder.id] = ExternalSyncSnapshot(
+            reminderExists: true,
+            reminderCompleted: false,
+            reminderTitle: reminder.title,
+            reminderTargetDate: externalTarget,
+            calendarEventExists: true,
+            calendarTitle: reminder.title,
+            calendarTargetDate: externalTarget
+        )
+        await engine.reconcileAllFromSyncProvider()
+
+        let updated = engine.reminders.first { $0.id == reminder.id }
+        XCTAssertNil(updated?.helpStartChosenAt)
+        XCTAssertEqual(updated?.targetDate.timeIntervalSince1970 ?? 0, externalTarget.timeIntervalSince1970, accuracy: 0.5)
+        XCTAssertTrue(engine.evaluateDueReminders().contains { $0.id == reminder.id })
     }
 
     func testTwoWayExternalSyncUpdateCompletionAndMissingCopySafety() async throws {
@@ -803,5 +1187,50 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertTrue(engine.reminders.isEmpty)
         XCTAssertEqual(engine.history.first?.outcome, .completed)
         XCTAssertEqual(mockSync.createdCount, 0)
+    }
+
+    func test_B10_adjustDuringStartingPreservesQuietCountdown() throws {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let reminder = engine.createReminder(title: "Begin", durationSeconds: 300)
+        engine.updateReminder(id: reminder.id, firstStep: "Open the document")
+        clock.advance(by: 301)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: reminder.id))
+        clock.advance(by: 30)
+
+        engine.adjustRemaining(id: reminder.id, deltaSeconds: 45)
+        let adjusted = try XCTUnwrap(engine.reminders.first { $0.id == reminder.id })
+        XCTAssertEqual(adjusted.startState(at: clock.now), .quietCountdown)
+        XCTAssertEqual(adjusted.helpStartRemainingSeconds(at: clock.now) ?? -1, 135, accuracy: 0.01)
+        XCTAssertEqual(adjusted.targetDate, reminder.targetDate)
+        XCTAssertEqual(adjusted.durationSeconds, reminder.durationSeconds)
+    }
+
+    func test_B11_snoozeOnlyAllowsDueOrStartingReminders() throws {
+        let clock = MutableTestClock()
+        let engine = TimerEngine(clock: clock, store: InMemoryStateStore())
+        let scheduled = engine.createReminder(title: "Scheduled", durationSeconds: 300)
+        engine.snoozeReminder(id: scheduled.id, addedSeconds: 60)
+        XCTAssertEqual(try XCTUnwrap(engine.reminders.first { $0.id == scheduled.id }).targetDate, scheduled.targetDate)
+        XCTAssertEqual(engine.reminders.first { $0.id == scheduled.id }?.snoozeCount, 0)
+
+        let due = engine.createReminder(title: "Due", durationSeconds: 10)
+        clock.advance(by: 11)
+        _ = engine.evaluateDueReminders()
+        engine.snoozeReminder(id: due.id, addedSeconds: 60)
+        XCTAssertEqual(engine.reminders.first { $0.id == due.id }?.status, .active)
+        XCTAssertEqual(engine.reminders.first { $0.id == due.id }?.snoozeCount, 1)
+
+        let starting = engine.createReminder(title: "Starting", durationSeconds: 10)
+        engine.updateReminder(id: starting.id, firstStep: "Begin")
+        clock.advance(by: 11)
+        _ = engine.evaluateDueReminders()
+        XCTAssertTrue(engine.startHelpTimer(id: starting.id))
+        engine.snoozeReminder(id: starting.id, addedSeconds: 90)
+        let rescheduled = try XCTUnwrap(engine.reminders.first { $0.id == starting.id })
+        XCTAssertEqual(rescheduled.status, .active)
+        XCTAssertNil(rescheduled.helpStartChosenAt)
+        XCTAssertEqual(rescheduled.snoozeCount, 1)
     }
 }

@@ -235,21 +235,47 @@ private struct AlertsSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Alert Style") {
-                Picker("When Timer Expires", selection: Binding(
-                    get: { coordinator.engine.settings.notificationStyle },
-                    set: { style in coordinator.engine.updateSettings { $0.notificationStyle = style } }
+            Section("Alert Intensity") {
+                Picker("Alert intensity", selection: Binding(
+                    get: { coordinator.engine.settings.alertIntensity },
+                    set: { value in coordinator.engine.updateSettings { $0.alertIntensity = value } }
                 )) {
-                    ForEach(NotificationStyle.allCases) { style in
-                        Text(style.title).tag(style)
+                    ForEach(AlertIntensity.allCases.filter(\.isAvailableInCurrentBuild)) { intensity in
+                        Text(intensity.title).tag(intensity)
                     }
                 }
 
-                Text(coordinator.engine.settings.notificationStyle.description)
+                Text(coordinator.engine.settings.alertIntensity.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Quiet Start") {
+                Picker("Quiet start offer", selection: Binding(
+                    get: { coordinator.engine.settings.quietStartMode },
+                    set: { value in coordinator.engine.updateSettings { $0.quietStartMode = value } }
+                )) {
+                    ForEach(QuietStartMode.allCases.filter(\.isAvailableInCurrentBuild)) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                Text(coordinator.engine.settings.quietStartMode.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Pre-alert") {
+                Toggle("Countdown before due time", isOn: Binding(
+                    get: { coordinator.engine.settings.preAlertCountdownEnabled },
+                    set: { enabled in coordinator.engine.updateSettings { $0.setPreAlertCountdownEnabled(enabled) } }
+                ))
+
+                Text("A countdown nudge before the due time. It is separate from alert intensity: banners and the widget behave as set above.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if coordinator.engine.settings.notificationStyle == .fullScreenWithPreAlert {
+                if coordinator.engine.settings.preAlertCountdownEnabled {
                     Stepper(
                         "Pre-Alert Lead Time: \(coordinator.engine.settings.preAlertSeconds)s",
                         value: Binding(
@@ -259,6 +285,12 @@ private struct AlertsSettingsTab: View {
                         in: 10...120,
                         step: 5
                     )
+                }
+
+                if coordinator.notifications.bannersAuthorized == false {
+                    Label("Notifications are off for SpacedOut in System Settings. Due reminders open the SpacedOut widget so they stay visible.", systemImage: "bell.slash")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
 
                 if let permissionError = coordinator.notifications.lastPermissionError {
@@ -271,9 +303,12 @@ private struct AlertsSettingsTab: View {
                     get: { coordinator.engine.settings.presentationSafeMode },
                     set: { val in coordinator.engine.updateSettings { $0.presentationSafeMode = val } }
                 ))
+                Text("All reminder alerts remain non-blocking native notifications. Safe Mode avoids automatically opening the floating widget.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-                LabeledContent("Preview Overlay") {
-                    Button("Test Full-Screen Alert") {
+                LabeledContent("Keyboard Guard Preview") {
+                    Button("Test Alert Preview") {
                         coordinator.previewFullScreenAlert()
                     }
                     .buttonStyle(.borderedProminent)
@@ -313,6 +348,7 @@ private struct AlertsSettingsTab: View {
                 ))
             }
         }
+        .task { await coordinator.notifications.refreshAuthorizationStatus() }
         .formStyle(.grouped)
     }
 }
@@ -501,6 +537,23 @@ private struct RemindersDataSettingsTab: View {
                         .foregroundStyle(.red)
                 }
 
+                Picker("Keep history and activity log", selection: Binding(
+                    get: { coordinator.engine.settings.dataRetention },
+                    set: { newValue in coordinator.engine.updateSettings { $0.dataRetention = newValue } }
+                )) {
+                    ForEach(DataRetentionPeriod.allCases, id: \.self) { period in
+                        Text(period.label).tag(period)
+                    }
+                }
+
+                Text("Entries older than this are removed from this Mac. Open reminders are never removed. Removed entries cannot be recovered.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text("Reminders, history, and the activity log are stored as plain text in Application Support on this Mac. SpacedOut does not send this file anywhere. Apple Reminders and Calendar sync copies reminder titles and due dates into those apps. Private reasons and first steps are not copied there.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 LabeledContent("Calendar Export (.ics)") {
                     Button("Export Reminders & History…") {
                         coordinator.exportICS()
@@ -540,6 +593,8 @@ private struct RemindersDataSettingsTab: View {
                 calendarNameDraft = coordinator.engine.settings.appleCalendarName
             }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes local reminders, history, the activity log, damaged-file backups, and settings. Apple Reminders and Calendar items that SpacedOut created are not removed by this reset.")
         }
     }
 

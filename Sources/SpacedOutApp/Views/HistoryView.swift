@@ -12,6 +12,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case completed = "Completed"
     case dismissed = "Dismissed"
+    case skipped = "Skipped"
 
     var id: String { rawValue }
 }
@@ -25,6 +26,8 @@ struct HistoryView: View {
     @State private var filter: HistoryFilter = .all
     @State private var logCategory: ActivityLogCategory = .all
     @State private var showClearConfirmation = false
+    @State private var insightWindow: InsightWindow = .last30Days
+    @State private var showAdaptiveInsights = false
 
     private var scheme: ColorScheme {
         switch coordinator.engine.settings.themeMode {
@@ -40,6 +43,7 @@ struct HistoryView: View {
             case .all: break
             case .completed: guard entry.outcome == .completed else { return false }
             case .dismissed: guard entry.outcome == .dismissed else { return false }
+            case .skipped: guard entry.outcome == .skipped else { return false }
             }
 
             let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -112,27 +116,59 @@ struct HistoryView: View {
             if selectedTab == .taskHistory {
                 HStack(spacing: 10) {
                     StatTile(
-                        title: "Completed Today",
+                        title: "Completed today",
                         value: "\(stats.completedCount)",
                         icon: "checkmark.circle.fill",
                         accent: accent,
                         scheme: scheme
                     )
                     StatTile(
-                        title: "Elapsed Minutes",
-                        value: "\(stats.totalElapsedMinutes)m",
+                        title: "Recorded minutes",
+                        value: InsightsMetrics.todayMetrics(stats)[1].value,
                         icon: "clock.fill",
                         accent: SpacedTheme.accent(.sky, scheme: scheme),
                         scheme: scheme
                     )
                     StatTile(
-                        title: "No-Snooze Rate",
-                        value: stats.completedCount == 0 ? "—" : "\(stats.noSnoozePercentage)%",
+                        title: "Completed without Not now",
+                        value: InsightsMetrics.todayMetrics(stats)[2].value,
                         icon: "sparkles",
                         accent: SpacedTheme.accent(.amber, scheme: scheme),
                         scheme: scheme
                     )
                 }
+            }
+
+            if selectedTab == .taskHistory {
+                Text(InsightsMetrics.recordedTimeCaption)
+                    .font(.system(size: 11))
+                    .foregroundStyle(SpacedTheme.inkSecondary(for: scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                DisclosureGroup("What these numbers mean") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(InsightsMetrics.todayMetrics(stats)) { metric in
+                            Text("\(metric.title): \(metric.definition) \(metric.sampleNote)")
+                        }
+                        ForEach(InsightsMetrics.outcomeDefinitions) { definition in
+                            Text("\(definition.name): \(definition.meaning)")
+                        }
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(SpacedTheme.inkSecondary(for: scheme))
+                }
+                .font(.system(size: 12, weight: .medium))
+            }
+
+            if selectedTab == .taskHistory {
+                DisclosureGroup("Adaptive insights", isExpanded: $showAdaptiveInsights) {
+                    AdaptiveInsightsView(
+                        report: coordinator.engine.adaptiveInsights(window: insightWindow),
+                        window: $insightWindow,
+                        scheme: scheme
+                    )
+                }
+                .font(.system(size: 12, weight: .medium))
             }
 
             HStack(spacing: 10) {
@@ -343,9 +379,13 @@ private struct StatTile: View {
                 Text(value)
                     .font(.system(size: 17, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(SpacedTheme.inkPrimary(for: scheme))
                 Text(title)
                     .font(.system(size: 11))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
             }
 
@@ -388,6 +428,11 @@ private struct HistoryEntryRow: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(SpacedTheme.inkPrimary(for: scheme))
                     .lineLimit(1)
+                if entry.outcome != .completed {
+                    Text(entry.outcome.label)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(SpacedTheme.inkMuted(for: scheme))
+                }
 
                 HStack(spacing: 8) {
                     Text(ReminderItem.formatDuration(entry.plannedDurationSeconds))
@@ -409,7 +454,8 @@ private struct HistoryEntryRow: View {
 
             Spacer()
 
-            if isHovered {
+            // Always shown: row actions must not depend on hover (U6).
+            Group {
                 Button(action: onRerun) {
                     Label("Run Again", systemImage: "arrow.counterclockwise")
                         .font(.system(size: 11.5, weight: .medium))
@@ -425,6 +471,8 @@ private struct HistoryEntryRow: View {
                 }
                 .buttonStyle(.plain)
                 .contentShape(Circle())
+                .accessibilityLabel("Remove from history")
+                .help("Remove from history")
                 .padding(.leading, 4)
             }
         }
@@ -508,6 +556,7 @@ private struct ActivityLogEntryRow: View {
         case .triggered: return ("bell.badge.fill", SpacedTheme.overdueCoral(for: scheme))
         case .completed: return ("checkmark.circle.fill", SpacedTheme.accent(.mint, scheme: scheme))
         case .dismissed: return ("minus.circle.fill", SpacedTheme.inkMuted(for: scheme))
+        case .skipped: return ("forward.end.fill", SpacedTheme.inkMuted(for: scheme))
         case .deleted: return ("trash.circle.fill", SpacedTheme.overdueCoral(for: scheme))
         case .recoveredAfterRestart: return ("arrow.clockwise.circle.fill", SpacedTheme.urgencyAmber(for: scheme))
         case .externalSyncUpdated: return ("arrow.triangle.2.circlepath.circle.fill", SpacedTheme.accent(.sky, scheme: scheme))
