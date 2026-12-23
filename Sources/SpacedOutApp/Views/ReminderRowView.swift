@@ -9,6 +9,7 @@ struct ReminderRowView: View {
     var onEdit: (String?, Int?, Date?, AccentPreset?, String?, String?) -> Void
     var onPreparePopover: () -> Void
     var onComplete: () -> Void
+    var onSkip: () -> Void
     var onSnooze: () -> Void
     var onDelete: () -> Void
 
@@ -30,6 +31,7 @@ struct ReminderRowView: View {
             let isQuietCountdown = startState == .quietCountdown
             let isUrgent = item.status == .active && !isHelpStarted && remaining <= 30
             let isPaused = item.status == .paused
+            let presentation = item.statePresentation(at: now)
 
             let ringColor: Color = {
                 if isPaused { return SpacedTheme.urgencyAmber(for: colorScheme) }
@@ -39,19 +41,39 @@ struct ReminderRowView: View {
 
             VStack(spacing: 8) {
                 HStack(spacing: 11) {
-                    if isHelpStarted {
+                    if isHelpStarted && isQuietCountdown {
+                        Button(action: onTogglePause) {
+                            ZStack {
+                                Circle().stroke(ringColor.opacity(0.20), lineWidth: 2.5)
+                                Circle()
+                                    .trim(from: 0, to: progress)
+                                    .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(0.55), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                                    .font(.system(size: 8, weight: .semibold))
+                                    .foregroundStyle(isPaused ? ringColor : SpacedTheme.inkMuted(for: colorScheme))
+                            }
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(isPaused ? "Resume timer" : "Pause timer")
+                        .accessibilityLabel(isPaused ? "Resume timer" : "Pause timer")
+                        .accessibilityHint(isPaused ? "Continues the countdown" : "Freezes the remaining time")
+                        .accessibilityValue(item.accessibilityStateValue(at: now))
+                    } else if isHelpStarted {
                         ZStack {
                             Circle().stroke(SpacedTheme.inkMuted(for: colorScheme).opacity(0.18), lineWidth: 2.5)
                             Circle()
                                 .trim(from: 0, to: progress)
-                                .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(isQuietCountdown ? 0.55 : 0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .stroke(SpacedTheme.accent(item.accent, scheme: colorScheme).opacity(0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
-                            Image(systemName: isQuietCountdown ? "play.fill" : "checkmark")
+                            Image(systemName: "checkmark")
                                 .font(.system(size: 8, weight: .semibold))
                                 .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                         }
                         .frame(width: 28, height: 28)
-                        .help(isQuietCountdown ? "Quiet two-minute start" : "In progress")
+                        .help("In progress")
                     } else {
                         Button(action: onTogglePause) {
                             ZStack {
@@ -65,7 +87,6 @@ struct ReminderRowView: View {
                                 Image(systemName: isPaused ? "play.fill" : "pause.fill")
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(ringColor)
-                                    .opacity(isHovered || isPaused ? 1 : 0.42)
                             }
                             .frame(width: 28, height: 28)
                         }
@@ -115,13 +136,13 @@ struct ReminderRowView: View {
 
                         HStack(spacing: 5) {
                             if isPaused {
-                                Text("Paused")
+                                Text(presentation.label)
                                     .foregroundStyle(SpacedTheme.urgencyAmber(for: colorScheme))
                             } else if isHelpStarted {
-                                Text(isQuietCountdown ? "In progress soon" : "In progress")
+                                Text(presentation.label)
                                     .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                             } else {
-                                Text("Ends \(item.formattedTargetDate(relativeTo: now))")
+                                Text("\(presentation.label) · ends \(item.formattedTargetDate(relativeTo: now))")
                                     .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                                     .lineLimit(1)
                             }
@@ -131,6 +152,7 @@ struct ReminderRowView: View {
                                     .font(.system(size: 8.5))
                                     .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                                     .help("Synced to Apple Reminders")
+                                    .accessibilityLabel("Synced to Apple Reminders")
                             }
 
                             if item.externalCalendarEventID != nil {
@@ -138,6 +160,7 @@ struct ReminderRowView: View {
                                     .font(.system(size: 8.5))
                                     .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                                     .help("Synced to Apple Calendar")
+                                    .accessibilityLabel("Synced to Apple Calendar")
                             }
                         }
                         .font(.system(size: 10.5))
@@ -161,21 +184,34 @@ struct ReminderRowView: View {
                             .font(.system(size: 10, weight: .regular))
                             .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
                         Spacer()
-                        Button("Later", action: onSnooze)
+                        Button("Not now", action: onSnooze)
                             .buttonStyle(.plain)
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(SpacedTheme.inkMuted(for: colorScheme))
-                        Button("Already done", action: onComplete)
+                            .help("Reschedule 5 minutes later; the reminder stays open")
+                        Button("Skip", action: onSkip)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .medium))
+                            .accessibilityHint("Removes this reminder without marking it complete")
+                        Button("Complete", action: onComplete)
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
                 }
 
-                if isHovered || showEditPopover {
+                if item.status == .active || item.status == .paused || showEditPopover {
                     HStack(spacing: 5) {
                         QuickAdjustPill(label: "-1m", glassOpacity: glassOpacity) { onAdjust(-60) }
                         QuickAdjustPill(label: "+1m", glassOpacity: glassOpacity) { onAdjust(60) }
                         QuickAdjustPill(label: "+5m", glassOpacity: glassOpacity) { onAdjust(300) }
+
+                        if let undoLabel = coordinator.engine.adjustmentUndoLabel(for: item.id) {
+                            QuickAdjustPill(label: "Undo", glassOpacity: glassOpacity) {
+                                coordinator.engine.undoLastAdjustment(id: item.id)
+                            }
+                            .accessibilityLabel(undoLabel)
+                            .help(undoLabel)
+                        }
 
                         Spacer()
 
@@ -205,6 +241,13 @@ struct ReminderRowView: View {
                             ? "Adjust the reminder plan"
                             : "Edit reminder title, duration, or calendar time")
 
+                        Button(action: onSkip) {
+                            Label("Skip", systemImage: "forward.end")
+                                .font(.system(size: 10.5, weight: .medium))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Skip without marking complete")
+
                         Button(action: onComplete) {
                             Label("Complete", systemImage: "checkmark")
                                 .font(.system(size: 10.5, weight: .semibold))
@@ -230,6 +273,7 @@ struct ReminderRowView: View {
                         .buttonStyle(.plain)
                         .contentShape(Circle())
                         .help("Cancel & remove timer")
+                        .accessibilityLabel("Cancel and remove timer")
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }

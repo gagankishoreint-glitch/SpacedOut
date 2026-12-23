@@ -68,6 +68,18 @@ public final class TimerEngine {
     public private(set) var pendingSyncDeletions: [PendingSyncDeletion] = []
     public private(set) var settings: AppSettings = AppSettings()
     public private(set) var lastPersistenceError: String?
+    /// Most recent timer adjustment, kept for a short Undo window (Phase 4, U5). Cleared implicitly when the reminder changes again.
+    private var lastAdjustment: AdjustmentRecord?
+
+    private struct AdjustmentRecord {
+        let reminderID: UUID
+        let previous: ReminderItem
+        let resulting: ReminderItem
+        let deltaSeconds: Int
+        let appliedAt: Date
+    }
+
+    public static let adjustmentUndoWindowSeconds: TimeInterval = 10
 
     private let clock: ClockProviding
     private let store: StatePersisting
@@ -129,6 +141,12 @@ public final class TimerEngine {
             .sorted { ($0.helpStartChosenAt ?? .distantFuture) < ($1.helpStartChosenAt ?? .distantFuture) }
     }
 
+    public var pausedQuietStartReminders: [ReminderItem] {
+        reminders
+            .filter { $0.status == .paused && $0.startState(at: clock.now) == .quietCountdown }
+            .sorted { ($0.helpStartChosenAt ?? .distantFuture) < ($1.helpStartChosenAt ?? .distantFuture) }
+    }
+
     public var earliestActiveReminder: ReminderItem? {
         reminders
             .filter { $0.status == .active && $0.helpStartChosenAt == nil }
@@ -137,7 +155,7 @@ public final class TimerEngine {
 
     public var nextEvaluationDate: Date? {
         let now = clock.now
-        let preAlertEnabled = settings.notificationStyle == .fullScreenWithPreAlert
+        let preAlertEnabled = settings.preAlertCountdownEnabled
         return reminders
             .filter { $0.status == .active && $0.helpStartChosenAt == nil }
             .map { item in
@@ -151,7 +169,7 @@ public final class TimerEngine {
     }
 
     public var currentPreAlertReminder: ReminderItem? {
-        guard settings.notificationStyle == .fullScreenWithPreAlert else { return nil }
+        guard settings.preAlertCountdownEnabled else { return nil }
         let now = clock.now
         let window = TimeInterval(settings.preAlertSeconds)
         return reminders
@@ -193,9 +211,11 @@ public final class TimerEngine {
         let resolvedTarget: Date
         let resolvedDuration: Int
         if let targetDate {
-            let delta = Int(targetDate.timeIntervalSince(now).rounded())
+            let earliestTarget = now.addingTimeInterval(5)
+            let latestTarget = now.addingTimeInterval(TimeInterval(Self.maxDurationSeconds))
+            resolvedTarget = min(max(earliestTarget, targetDate), latestTarget)
+            let delta = Int(resolvedTarget.timeIntervalSince(now).rounded())
             resolvedDuration = max(5, min(Self.maxDurationSeconds, delta))
-            resolvedTarget = max(now.addingTimeInterval(5), targetDate)
         } else {
             resolvedDuration = max(5, min(Self.maxDurationSeconds, durationSeconds))
             resolvedTarget = now.addingTimeInterval(TimeInterval(resolvedDuration))
@@ -273,9 +293,10 @@ public final class TimerEngine {
         if let title {
             let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
             if cleaned != item.title {
-                let oldDisplay = item.displayTitle
                 item.title = cleaned
-                changeNotes.append("title '\(oldDisplay)' -> '\(item.displayTitle)'")
+                // Phase 8 (B): the change is logged without either title. Historical entries still hold the
+                // old format, which export redacts (ActivityLogRedaction).
+                changeNotes.append("title changed")
             }
         }
 
@@ -298,7 +319,10 @@ public final class TimerEngine {
         }
 
         if let targetDate {
-            let clampedTarget = max(now.addingTimeInterval(10), targetDate)
+            let clampedTarget = min(
+                max(now.addingTimeInterval(10), targetDate),
+                now.addingTimeInterval(TimeInterval(Self.maxDurationSeconds))
+            )
             let newDuration = max(10, min(Self.maxDurationSeconds, Int(clampedTarget.timeIntervalSince(now).rounded())))
             item.durationSeconds = newDuration
             item.targetDate = clampedTarget
@@ -356,6 +380,7 @@ public final class TimerEngine {
     public func adjustRemaining(id: UUID, deltaSeconds: Int) {
         guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return }
         var item = reminders[idx]
+        let previousItem = item
         let now = clock.now
 
         switch item.status {
@@ -365,8 +390,11 @@ public final class TimerEngine {
             let nextRem = deltaSeconds >= 0
                 ? max(10, proposedRem)
                 : max(10, min(TimeInterval(Self.maxDurationSeconds), proposedRem))
-            item.targetDate = now.addingTimeInterval(nextRem)
-            item.helpStartChosenAt = nil
+            if item.helpStartChosenAt != nil {
+                item.helpStartChosenAt = now.addingTimeInterval(nextRem - ReminderItem.helpStartDurationSeconds)
+            } else {
+                item.targetDate = now.addingTimeInterval(nextRem)
+            }
             if nextRem <= TimeInterval(Self.maxDurationSeconds), Int(nextRem.rounded()) > item.durationSeconds {
                 item.durationSeconds = Int(nextRem.rounded())
             }
@@ -391,6 +419,13 @@ public final class TimerEngine {
         }
 
         reminders[idx] = item
+        lastAdjustment = AdjustmentRecord(
+            reminderID: item.id,
+            previous: previousItem,
+            resulting: item,
+            deltaSeconds: deltaSeconds,
+            appliedAt: now
+        )
         let sign = deltaSeconds >= 0 ? "+" : "-"
         appendLog(
             kind: .adjusted,
@@ -407,6 +442,51 @@ public final class TimerEngine {
         }
     }
 
+    /// Label for an Undo control. Available only for the most recent adjustment of this reminder, within the undo window, and only while the reminder is unchanged since that adjustment.
+    public func adjustmentUndoLabel(for id: UUID) -> String? {
+        guard let record = currentAdjustmentRecord(for: id) else { return nil }
+        let sign = record.deltaSeconds >= 0 ? "+" : "-"
+        return "Undo \(sign)\(ReminderItem.spokenDuration(abs(record.deltaSeconds)))"
+    }
+
+    @discardableResult
+    public func undoLastAdjustment(id: UUID) -> Bool {
+        guard let record = currentAdjustmentRecord(for: id),
+              let idx = reminders.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+        let restored = record.previous
+        reminders[idx] = restored
+        lastAdjustment = nil
+        let sign = record.deltaSeconds >= 0 ? "+" : "-"
+        appendLog(
+            kind: .adjusted,
+            reminderID: restored.id,
+            title: restored.displayTitle,
+            details: "Undid \(sign)\(ReminderItem.formatDuration(abs(record.deltaSeconds))) (ends \(restored.formattedTargetDate(relativeTo: clock.now)))"
+        )
+        persistState()
+        if isAnyAppleSyncEnabled, let syncProvider {
+            Task { @MainActor in
+                await syncProvider.syncUpdated(restored)
+            }
+        }
+        onRemindersChanged?()
+        return true
+    }
+
+    private func currentAdjustmentRecord(for id: UUID) -> AdjustmentRecord? {
+        guard let record = lastAdjustment,
+              record.reminderID == id,
+              let current = reminders.first(where: { $0.id == id }),
+              current == record.resulting else {
+            return nil
+        }
+        let elapsed = clock.now.timeIntervalSince(record.appliedAt)
+        guard elapsed >= 0, elapsed < Self.adjustmentUndoWindowSeconds else { return nil }
+        return record
+    }
+
     public func togglePause(id: UUID) {
         guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return }
         var item = reminders[idx]
@@ -415,16 +495,28 @@ public final class TimerEngine {
         let detail: String
 
         if item.status == .active {
-            let rem = max(1, item.targetDate.timeIntervalSince(now))
+            let rem: TimeInterval
+            if item.helpStartChosenAt != nil {
+                rem = item.helpStartRemainingSeconds(at: now) ?? 0
+            } else {
+                rem = max(1, item.targetDate.timeIntervalSince(now))
+            }
             item.pausedRemainingSeconds = rem
             item.status = .paused
             logKind = .paused
             detail = "Paused with \(ReminderItem.formatDuration(Int(rem.rounded()))) remaining"
         } else if item.status == .paused {
-            let rem = max(1, item.pausedRemainingSeconds ?? TimeInterval(item.durationSeconds))
-            item.targetDate = now.addingTimeInterval(rem)
+            let rem = max(0, item.pausedRemainingSeconds ?? TimeInterval(item.durationSeconds))
+            if let helpStartChosenAt = item.helpStartChosenAt {
+                if rem > 0 {
+                    item.helpStartChosenAt = now.addingTimeInterval(rem - ReminderItem.helpStartDurationSeconds)
+                } else {
+                    item.helpStartChosenAt = helpStartChosenAt
+                }
+            } else {
+                item.targetDate = now.addingTimeInterval(max(1, rem))
+            }
             item.pausedRemainingSeconds = nil
-            item.helpStartChosenAt = nil
             item.status = .active
             logKind = .resumed
             detail = "Resumed; ends \(item.formattedTargetDate(relativeTo: now))"
@@ -495,6 +587,7 @@ public final class TimerEngine {
 
             if remaining <= 0 {
                 reminders[idx].status = .triggered
+                reminders[idx].dueAt = reminders[idx].dueAt ?? reminders[idx].targetDate
                 newlyTriggered.append(reminders[idx])
                 appendLog(
                     kind: .triggered,
@@ -503,7 +596,7 @@ public final class TimerEngine {
                     details: "Due time reached"
                 )
                 didMutate = true
-            } else if settings.notificationStyle == .fullScreenWithPreAlert,
+            } else if settings.preAlertCountdownEnabled,
                       !reminders[idx].preAlertSent,
                       remaining <= TimeInterval(settings.preAlertSeconds) {
                 reminders[idx].preAlertSent = true
@@ -532,10 +625,14 @@ public final class TimerEngine {
 
     public func snoozeReminder(id: UUID, addedSeconds: Int) {
         guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return }
+        let eligible = reminders[idx].status == .triggered
+            || (reminders[idx].status == .active && reminders[idx].helpStartChosenAt != nil)
+        guard eligible else { return }
         let now = clock.now
         let clamped = max(10, min(Self.maxDurationSeconds, addedSeconds))
 
         var item = reminders[idx]
+        item.firstActionAt = item.firstActionAt ?? now
         item.status = .active
         item.targetDate = now.addingTimeInterval(TimeInterval(clamped))
         item.pausedRemainingSeconds = nil
@@ -566,15 +663,18 @@ public final class TimerEngine {
         guard let idx = reminders.firstIndex(where: { $0.id == id }),
               reminders[idx].status == .triggered,
               reminders[idx].hasFirstStep,
+              settings.quietStartMode.allowsStartAction,
               quietStartQueue.isEmpty else {
             return false
         }
 
         let previousItem = reminders[idx]
         let previousActivityLog = activityLog
+        let now = clock.now
         var item = reminders[idx]
+        item.firstActionAt = item.firstActionAt ?? now
         item.status = .active
-        item.helpStartChosenAt = clock.now
+        item.helpStartChosenAt = now
         item.preAlertSent = true
         reminders[idx] = item
         appendLog(
@@ -594,12 +694,44 @@ public final class TimerEngine {
         return true
     }
 
+    @discardableResult
+    public func recordNotificationSubmission(for id: UUID) -> Date? {
+        guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return nil }
+        if let submittedAt = reminders[idx].alertShownAt { return submittedAt }
+        let submittedAt = clock.now
+        reminders[idx].alertShownAt = submittedAt
+        persistState()
+        return submittedAt
+    }
+
+    public func clearAlertSubmissionTimestampAfterFailure(for id: UUID) {
+        guard let idx = reminders.firstIndex(where: { $0.id == id }),
+              reminders[idx].status == .triggered,
+              reminders[idx].firstActionAt == nil,
+              reminders[idx].alertShownAt != nil else { return }
+        reminders[idx].alertShownAt = nil
+        persistState()
+    }
+
     public func completeReminder(id: UUID) {
+        markFirstAction(for: id)
         archiveReminder(id: id, outcome: .completed)
     }
 
     public func dismissReminder(id: UUID) {
+        markFirstAction(for: id)
         archiveReminder(id: id, outcome: .dismissed)
+    }
+
+    public func skipReminder(id: UUID) {
+        markFirstAction(for: id)
+        archiveReminder(id: id, outcome: .skipped)
+    }
+
+    private func markFirstAction(for id: UUID) {
+        guard let index = reminders.firstIndex(where: { $0.id == id }),
+              reminders[index].firstActionAt == nil else { return }
+        reminders[index].firstActionAt = clock.now
     }
 
     private func archiveReminder(
@@ -610,7 +742,7 @@ public final class TimerEngine {
     ) {
         guard let idx = reminders.firstIndex(where: { $0.id == id }) else { return }
         var item = reminders.remove(at: idx)
-        if outcome != .completed {
+        if outcome == .dismissed {
             queueSyncDeletion(for: item)
         }
         let now = clock.now
@@ -626,18 +758,24 @@ public final class TimerEngine {
             finishedAt: now,
             outcome: outcome,
             snoozeCount: item.snoozeCount,
-            accent: item.accent
+            accent: item.accent,
+            dueAt: item.dueAt ?? item.targetDate,
+            timeToActionSeconds: item.alertShownAt.flatMap { submittedAt in
+                item.firstActionAt.map { max(0, Int($0.timeIntervalSince(submittedAt).rounded())) }
+            },
+            hadFirstStep: item.hasFirstStep
         )
 
         history.insert(entry, at: 0)
+        applyRetention()
         appendLog(
-            kind: customLogKind ?? (outcome == .completed ? .completed : .dismissed),
+            kind: customLogKind ?? (outcome == .completed ? .completed : (outcome == .skipped ? .skipped : .dismissed)),
             reminderID: item.id,
             title: item.displayTitle,
             details: customLogDetail ?? (
                 outcome == .completed
                     ? "Completed after \(ReminderItem.formatDuration(actualElapsed))"
-                    : "Dismissed without completing"
+                    : (outcome == .skipped ? "Skipped without completing" : "Dismissed without completing")
             )
         )
         persistState()
@@ -806,6 +944,7 @@ public final class TimerEngine {
     private func applyExternalTargetDate(_ newDate: Date, onto item: inout ReminderItem, now: Date) {
         guard item.status != .paused else { return }
         item.targetDate = newDate
+        item.helpStartChosenAt = nil
         if newDate > now {
             let secs = max(10, min(Self.maxDurationSeconds, Int(newDate.timeIntervalSince(now).rounded())))
             item.durationSeconds = secs
@@ -852,14 +991,47 @@ public final class TimerEngine {
         persistState()
     }
 
-    public func exportActivityLogText() -> String {
+    /// Activity-log text. With `includeTitles: false` only the reminder title is replaced; details never contain titles (Phase 5, B).
+    public func exportActivityLogText(includeTitles: Bool = true) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         var lines: [String] = ["SpacedOut Activity Log (\(activityLog.count) events)", ""]
         for entry in activityLog {
-            lines.append("[\(formatter.string(from: entry.timestamp))] [\(entry.kind.label)] \(entry.reminderTitle) — \(entry.details)")
+            let title = includeTitles ? entry.reminderTitle : "[title omitted]"
+            let details = ActivityLogRedaction.details(entry.details, includeTitles: includeTitles)
+            lines.append("[\(formatter.string(from: entry.timestamp))] [\(entry.kind.label)] \(title) — \(details)")
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Removes history and activity-log entries older than the user's retention period (Phase 5, D).
+    /// Open reminders are never touched. Returns how many entries were removed.
+    @discardableResult
+    public func applyRetention() -> Int {
+        let result = DataRetention.apply(
+            history: history,
+            activityLog: activityLog,
+            period: settings.dataRetention,
+            now: clock.now
+        )
+        let removed = result.removedHistoryCount + result.removedActivityCount
+        guard removed > 0 else { return 0 }
+        history = result.history
+        activityLog = result.activityLog
+        persistState()
+        return removed
+    }
+
+    /// Read-only adaptive insights over retained history (Phase 7). Nothing is written.
+    public func adaptiveInsights(window: InsightWindow = .last30Days, calendar: Calendar = .current) -> AdaptiveInsightsReport {
+        AdaptiveInsights.report(
+            history: history,
+            now: clock.now,
+            window: window,
+            retention: settings.dataRetention,
+            defaultDurationMinutes: settings.defaultDurationMinutes,
+            calendar: calendar
+        )
     }
 
     public func dailyStats(for date: Date? = nil, calendar: Calendar = .current) -> DailyFocusStats {
@@ -867,14 +1039,17 @@ public final class TimerEngine {
         let todaysEntries = history.filter { calendar.isDate($0.finishedAt, inSameDayAs: ref) }
         let completed = todaysEntries.filter { $0.outcome == .completed }
         let dismissed = todaysEntries.filter { $0.outcome == .dismissed }
-        let totalMinutes = completed.reduce(0) { $0 + max(1, $1.actualElapsedSeconds / 60) }
+        let skipped = todaysEntries.filter { $0.outcome == .skipped }
+        // Whole seconds are summed before dividing, so short reminders are not inflated to a full minute each (Phase 5, C).
+        let totalSeconds = completed.reduce(0) { $0 + $1.actualElapsedSeconds }
         let noSnooze = completed.filter { $0.snoozeCount == 0 }.count
 
         return DailyFocusStats(
             completedCount: completed.count,
             dismissedCount: dismissed.count,
-            totalElapsedMinutes: totalMinutes,
-            noSnoozeCount: noSnooze
+            totalElapsedMinutes: totalSeconds / 60,
+            noSnoozeCount: noSnooze,
+            skippedCount: skipped.count
         )
     }
 
@@ -891,6 +1066,7 @@ public final class TimerEngine {
                 .map { max(1, min(999, $0)) }
                 .filter { seen.insert($0).inserted }
         }
+        applyRetention()
         persistState()
         onSettingsChanged?(settings)
         onRemindersChanged?()
@@ -914,6 +1090,7 @@ public final class TimerEngine {
         activityLog.removeAll()
         pendingSyncDeletions.removeAll()
         settings = AppSettings()
+        store.removeRecoveryBackups()
         persistState()
         onSettingsChanged?(settings)
         onRemindersChanged?()
@@ -987,11 +1164,25 @@ public final class TimerEngine {
             }
             self.settings = loadedSettings
 
+            // Apply the saved retention period at launch. The default keeps everything, so this removes nothing unless the user chose a limit.
+            let retained = DataRetention.apply(
+                history: self.history,
+                activityLog: self.activityLog,
+                period: loadedSettings.dataRetention,
+                now: now
+            )
+            if retained.removedHistoryCount + retained.removedActivityCount > 0 {
+                self.history = retained.history
+                self.activityLog = retained.activityLog
+                needsPersist = true
+            }
+
             for idx in recovered.indices {
                 if recovered[idx].status == .active,
                    recovered[idx].helpStartChosenAt == nil,
                    recovered[idx].targetDate <= now {
                     recovered[idx].status = .triggered
+                    recovered[idx].dueAt = recovered[idx].dueAt ?? recovered[idx].targetDate
                     appendLog(
                         kind: .recoveredAfterRestart,
                         reminderID: recovered[idx].id,
@@ -1000,6 +1191,10 @@ public final class TimerEngine {
                     )
                     needsPersist = true
                 } else if recovered[idx].status == .triggered {
+                    if recovered[idx].dueAt == nil {
+                        recovered[idx].dueAt = recovered[idx].targetDate
+                        needsPersist = true
+                    }
                     appendLog(
                         kind: .recoveredAfterRestart,
                         reminderID: recovered[idx].id,

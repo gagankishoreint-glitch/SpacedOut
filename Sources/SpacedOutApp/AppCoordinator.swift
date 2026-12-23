@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 enum AlertResolutionAction: Sendable {
     case complete
     case dismiss
+    case skip
     case snooze(seconds: Int)
     case startTwoMinutes
 }
@@ -38,7 +39,9 @@ final class AppCoordinator {
     private var scheduledRepeatInterval: TimeInterval?
     private var nextLastSeenWriteAt: Date?
     private var nextSyncRetryAt: Date?
-    private var deferredAlertReminderIDs: Set<UUID> = []
+    // Process-local request bookkeeping, not proof macOS displayed a banner.
+    private var submittedAlertReminderIDs: Set<UUID> = []
+    private var notificationSubmissionTokens = NotificationSubmissionTokens()
     private var wakeObserver: NSObjectProtocol?
     private var didStart = false
     private var hasCompletedInitialAppleReconciliation = false
@@ -116,6 +119,7 @@ final class AppCoordinator {
             self.completeStartupReconciliation()
 
             await self.notifications.requestPermissionIfNeeded()
+            await self.notifications.refreshAuthorizationStatus()
             await self.remindersSync.requestDefaultAccessIfNeeded(
                 reminders: self.engine.settings.appleRemindersSyncEnabled,
                 calendar: self.engine.settings.appleCalendarSyncEnabled
@@ -268,6 +272,7 @@ final class AppCoordinator {
         engine.togglePause(id: id)
         soundHaptics.performHaptic(.generic, enabled: engine.settings.hapticsEnabled)
         statusBarController?.refreshStatusTitle()
+        refreshAlertPresentation()
     }
 
     func adjustRemaining(id: UUID, deltaSeconds: Int) {
@@ -301,7 +306,8 @@ final class AppCoordinator {
 
     func deleteReminder(id: UUID) {
         engine.deleteReminder(id: id)
-        deferredAlertReminderIDs.remove(id)
+        submittedAlertReminderIDs.remove(id)
+        notificationSubmissionTokens.remove(for: id)
         notifications.clearDelivered(for: id)
         statusBarController?.refreshStatusTitle()
         refreshAlertPresentation()
@@ -318,9 +324,13 @@ final class AppCoordinator {
                       currentAlertItem?.hasFirstStep == true,
                       currentAlertItem?.startState(at: Date()) == .notStarted,
                       engine.quietStartQueue.isEmpty else { return }
-            case .snooze:
-                guard currentAlertItem?.id == id
-                    || engine.triggeredQueue.contains(where: { $0.id == id }) else { return }
+            case .snooze, .skip:
+                let triggeredIDs = Set(engine.triggeredQueue.map(\.id))
+                guard AlertQueueResolutionPolicy.permitsQueuedResolution(
+                    reminderID: id,
+                    currentAlertID: currentAlertItem?.id,
+                    triggeredReminderIDs: triggeredIDs
+                ) else { return }
             case .dismiss:
                 return
             }
@@ -336,10 +346,11 @@ final class AppCoordinator {
         switch action {
         case .complete:
             engine.completeReminder(id: id)
-            deferredAlertReminderIDs.remove(id)
             soundHaptics.performHaptic(.levelChange, enabled: engine.settings.hapticsEnabled)
         case .dismiss:
             engine.dismissReminder(id: id)
+        case .skip:
+            engine.skipReminder(id: id)
         case .snooze(let seconds):
             engine.snoozeReminder(id: id, addedSeconds: seconds)
             soundHaptics.performHaptic(.alignment, enabled: engine.settings.hapticsEnabled)
@@ -349,15 +360,15 @@ final class AppCoordinator {
 
         if clearDeliveredNotification {
             notifications.clearDelivered(for: id)
+            submittedAlertReminderIDs.remove(id)
+            notificationSubmissionTokens.remove(for: id)
         }
         if case .startTwoMinutes = action {
-            // Keep due reminders behind the active quiet-start countdown.
-        } else {
-            deferredAlertReminderIDs.remove(id)
+            // Keep due reminders visible in the queue and move Starting controls to the nonblocking primary surface.
+            showPrimaryReminderSurface()
         }
         statusBarController?.refreshStatusTitle()
         refreshAlertPresentation()
-        presentNextDeferredAlertCue()
     }
 
     private func handleNotificationAction(reminderID: UUID, actionID: String) {
@@ -370,6 +381,7 @@ final class AppCoordinator {
         let isAlreadyDoneAction = NotificationService.isAlreadyDoneAction(actionID)
         if !NotificationService.isCompleteAction(actionID)
             && !NotificationService.isSnoozeAction(actionID)
+            && !NotificationService.isSkipAction(actionID)
             && !isStartAction
             && !isLaterAction
             && !isAlreadyDoneAction {
@@ -385,7 +397,9 @@ final class AppCoordinator {
             notifications.clearDelivered(for: reminderID)
             return
         }
-        if NotificationService.isCompleteAction(actionID) || isAlreadyDoneAction {
+        if NotificationService.isSkipAction(actionID) {
+            resolveAlert(id: reminderID, action: .skip)
+        } else if NotificationService.isCompleteAction(actionID) || isAlreadyDoneAction {
             resolveAlert(id: reminderID, action: .complete)
         } else if NotificationService.isSnoozeAction(actionID) || isLaterAction {
             resolveAlert(id: reminderID, action: .snooze(seconds: 300))
@@ -394,14 +408,19 @@ final class AppCoordinator {
         }
     }
 
+    /// Whether the quiet-start offer is shown for this reminder. Gated by the independent quiet-start mode (U1).
+    func offersQuietStart(for item: ReminderItem) -> Bool {
+        item.hasFirstStep && engine.settings.quietStartMode.allowsStartAction
+    }
+
     func primaryAlertAction(for item: ReminderItem) -> AlertResolutionAction {
-        item.hasFirstStep && item.startState(at: Date()) == .notStarted ? .startTwoMinutes : .complete
+        offersQuietStart(for: item) && item.startState(at: Date()) == .notStarted ? .startTwoMinutes : .complete
     }
 
     func previewFullScreenAlert() {
         let now = Date()
         testPreviewReminder = ReminderItem(
-            title: "Sample Full-Screen Alert",
+            title: "Keyboard Guard Preview",
             durationSeconds: 15 * 60,
             createdAt: now.addingTimeInterval(-900),
             targetDate: now,
@@ -502,6 +521,12 @@ final class AppCoordinator {
             handleTriggeredBatch(preexistingOverdue)
         } else {
             refreshAlertPresentation()
+            let hasRestoredQuietStart = !engine.quietStartQueue.isEmpty || !engine.pausedQuietStartReminders.isEmpty
+            if hasRestoredQuietStart,
+               engine.settings.displayMode != .menuBarOnly,
+               !engine.settings.presentationSafeMode {
+                showFloatingWidget(focusInput: false)
+            }
         }
         rescheduleEvaluationTimer()
     }
@@ -632,6 +657,11 @@ final class AppCoordinator {
     }
 
     func exportICS() {
+        let activeReminderCount = engine.reminders.filter { $0.status == .active || $0.status == .triggered }.count
+        guard let includeTitles = chooseTitleInclusion(
+            what: "calendar file",
+            titleCount: activeReminderCount + engine.history.count
+        ) else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "SpacedOut-Reminders.ics"
         panel.allowedContentTypes = [UTType(filenameExtension: "ics") ?? .plainText]
@@ -642,7 +672,8 @@ final class AppCoordinator {
 
         let content = ICSExporter.export(
             reminders: engine.reminders.filter { $0.status == .active || $0.status == .triggered },
-            history: engine.history
+            history: engine.history,
+            includeTitles: includeTitles
         )
         do {
             try content.write(to: url, atomically: true, encoding: .utf8)
@@ -652,6 +683,10 @@ final class AppCoordinator {
     }
 
     func exportActivityLog() {
+        guard let includeTitles = chooseTitleInclusion(
+            what: "activity log",
+            titleCount: engine.activityLog.count
+        ) else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "SpacedOut-ActivityLog.txt"
         panel.allowedContentTypes = [.plainText]
@@ -660,12 +695,28 @@ final class AppCoordinator {
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        let content = engine.exportActivityLogText()
+        let content = engine.exportActivityLogText(includeTitles: includeTitles)
         do {
             try content.write(to: url, atomically: true, encoding: .utf8)
         } catch {
             presentExportError(error)
         }
+    }
+
+    /// Asks before an export writes titles to a plain-text file (Phase 5, B). Returns nil when the user cancels.
+    private func chooseTitleInclusion(what: String, titleCount: Int) -> Bool? {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Include reminder titles in this \(what)?"
+        alert.informativeText = "\(titleCount) titles would be written as plain text. Without titles, the file keeps times, durations, and outcomes, and replaces each title with a placeholder."
+        alert.addButton(withTitle: "Include Titles")
+        alert.addButton(withTitle: "Omit Titles")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn { return true }
+        if response == .alertSecondButtonReturn { return false }
+        return nil
     }
 
     private func presentExportError(_ error: Error) {
@@ -679,19 +730,22 @@ final class AppCoordinator {
     }
 
     var currentAlertItem: ReminderItem? {
-        testPreviewReminder ?? engine.quietStartQueue.first ?? engine.triggeredQueue.first
+        testPreviewReminder
+            ?? engine.quietStartQueue.first
+            ?? engine.triggeredQueue.first
+            ?? engine.pausedQuietStartReminders.first
     }
 
     var activeAlertQueueCount: Int {
         if testPreviewReminder != nil { return 1 }
-        return engine.quietStartQueue.count + engine.triggeredQueue.count
+        let activeCount = engine.quietStartQueue.count + engine.triggeredQueue.count
+        return activeCount > 0 ? activeCount : engine.pausedQuietStartReminders.count
     }
 
     private func handleTick() {
         let now = Date()
         let previousAlertID = currentAlertItem?.id
         _ = evaluateTimersNow()
-        presentNextDeferredAlertCue()
         if previousAlertID != currentAlertItem?.id {
             refreshAlertPresentation()
         }
@@ -803,6 +857,9 @@ final class AppCoordinator {
 
         engine.onRemindersChanged = { [weak self] in
             guard let self else { return }
+            let triggeredIDs = Set(self.engine.triggeredQueue.map(\.id))
+            self.submittedAlertReminderIDs.formIntersection(triggeredIDs)
+            self.notificationSubmissionTokens.retain(only: triggeredIDs)
             self.watchdog.syncState(armed: self.engine.shouldArmWatchdog)
             self.rescheduleEvaluationTimer()
         }
@@ -825,50 +882,43 @@ final class AppCoordinator {
         }
     }
 
-    private func handleTriggeredBatch(_ triggered: [ReminderItem]) {
-        if !engine.quietStartQueue.isEmpty {
-            deferredAlertReminderIDs.formUnion(triggered.map(\.id))
-            let shouldUseFullScreen = engine.settings.notificationStyle != .bannerOnly
-                && !engine.settings.presentationSafeMode
-            if !shouldUseFullScreen,
-               engine.settings.displayMode != .menuBarOnly,
-               !engine.settings.presentationSafeMode {
-                showFloatingWidget(focusInput: false)
-            }
-            return
+    private func handleNotificationSubmissionFailure(reminderID: UUID, attemptToken: UUID) {
+        guard notificationSubmissionTokens.isCurrent(attemptToken, for: reminderID) else { return }
+        notificationSubmissionTokens.remove(for: reminderID)
+        submittedAlertReminderIDs.remove(reminderID)
+        engine.clearAlertSubmissionTimestampAfterFailure(for: reminderID)
+        // The banner did not reach the user, so the widget is the only visible surface for this reminder (U1 integration fix).
+        if AlertPresentationPolicy.opensWidgetWhenDue(settings: engine.settings, banner: .unavailable) {
+            showFloatingWidget(focusInput: false)
         }
+    }
+
+    private func handleTriggeredBatch(_ triggered: [ReminderItem]) {
+        guard !triggered.isEmpty else { return }
+        let batchIDs = Set(triggered.map(\.id))
+        let ordered = engine.triggeredQueue.filter { batchIDs.contains($0.id) }
+        guard !ordered.isEmpty else { return }
 
         soundHaptics.playChime(engine.settings.soundPreset, enabled: engine.settings.soundEnabled)
         soundHaptics.performHaptic(.levelChange, enabled: engine.settings.hapticsEnabled)
-
-        let shouldUseFullScreen = engine.settings.notificationStyle != .bannerOnly
-            && !engine.settings.presentationSafeMode
-
-        if shouldUseFullScreen {
-            refreshAlertPresentation()
-        } else {
-            for item in triggered {
-                notifications.postDueBanner(for: item, soundEnabled: engine.settings.soundEnabled)
+        let banner: BannerDeliveryState = notifications.bannersAvailable ? .available : .unavailable
+        for item in ordered where submittedAlertReminderIDs.insert(item.id).inserted {
+            let attemptToken = notificationSubmissionTokens.begin(for: item.id)
+            _ = engine.recordNotificationSubmission(for: item.id)
+            notifications.postDueBanner(for: item, soundEnabled: engine.settings.soundEnabled, offersQuietStart: offersQuietStart(for: item)) { [weak self] in
+                self?.handleNotificationSubmissionFailure(reminderID: item.id, attemptToken: attemptToken)
             }
-            if engine.settings.displayMode != .menuBarOnly && !engine.settings.presentationSafeMode {
-                showFloatingWidget(focusInput: false)
-            }
+        }
+        // Alert intensity (U1) decides whether the widget opens when a reminder is due. An undeliverable banner also opens it.
+        if AlertPresentationPolicy.opensWidgetWhenDue(settings: engine.settings, banner: banner) {
+            showFloatingWidget(focusInput: false)
         }
     }
 
-    private func presentNextDeferredAlertCue() {
-        guard engine.quietStartQueue.isEmpty else { return }
-        let triggeredIDs = Set(engine.triggeredQueue.map(\.id))
-        deferredAlertReminderIDs.formIntersection(triggeredIDs)
-        guard let next = engine.triggeredQueue.first,
-              deferredAlertReminderIDs.remove(next.id) != nil else { return }
-        handleTriggeredBatch([next])
-    }
-
     var isFullScreenAlertActive: Bool {
-        currentAlertItem != nil
-            && (testPreviewReminder != nil
-                || (engine.settings.notificationStyle != .bannerOnly && !engine.settings.presentationSafeMode))
+        // Ordinary reminder presentation is always non-blocking. The panel remains available
+        // only for the explicit in-app preview.
+        testPreviewReminder != nil
     }
 
     func refreshAlertPresentation() {

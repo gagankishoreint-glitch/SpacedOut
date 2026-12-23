@@ -9,6 +9,7 @@ final class NotificationService {
     private static let categoryIdentifier = "SPACEDOUT_REMINDER"
     private static let helpStartCategoryIdentifier = "SPACEDOUT_HELP_START"
     private static let completeActionID = "SPACEDOUT_COMPLETE"
+    private static let skipActionID = "SPACEDOUT_SKIP"
     private static let snooze5ActionID = "SPACEDOUT_SNOOZE_5M"
     private static let startActionID = "SPACEDOUT_START_2M"
     private static let laterActionID = "SPACEDOUT_HELP_LATER"
@@ -16,6 +17,10 @@ final class NotificationService {
 
     var onAction: (@MainActor @Sendable (UUID, String) -> Void)?
     private(set) var lastPermissionError: String?
+    /// Banner authorization as last read from the system. Nil until read. Only `true` means banners can be relied on (U1 integration fix).
+    private(set) var bannersAuthorized: Bool?
+    /// Whether a due reminder can be shown as a native banner. Otherwise the widget is the visible fallback.
+    var bannersAvailable: Bool { isSupportedInCurrentBundle && bannersAuthorized == true }
 
     private var delegateProxy: DelegateProxy?
 
@@ -37,6 +42,11 @@ final class NotificationService {
             title: "Complete",
             options: []
         )
+        let skipAction = UNNotificationAction(
+            identifier: Self.skipActionID,
+            title: "Skip",
+            options: []
+        )
         let snoozeAction = UNNotificationAction(
             identifier: Self.snooze5ActionID,
             title: "Snooze +5m",
@@ -44,7 +54,7 @@ final class NotificationService {
         )
         let category = UNNotificationCategory(
             identifier: Self.categoryIdentifier,
-            actions: [completeAction, snoozeAction],
+            actions: [completeAction, snoozeAction, skipAction],
             intentIdentifiers: [],
             options: []
         )
@@ -56,17 +66,17 @@ final class NotificationService {
         )
         let laterAction = UNNotificationAction(
             identifier: Self.laterActionID,
-            title: "Later",
+            title: "Not now",
             options: []
         )
         let alreadyDoneAction = UNNotificationAction(
             identifier: Self.alreadyDoneActionID,
-            title: "Already done",
+            title: "Complete",
             options: []
         )
         let helpStartCategory = UNNotificationCategory(
             identifier: Self.helpStartCategoryIdentifier,
-            actions: [startAction, laterAction, alreadyDoneAction],
+            actions: [startAction, laterAction, alreadyDoneAction, skipAction],
             intentIdentifiers: [],
             options: []
         )
@@ -78,22 +88,46 @@ final class NotificationService {
         let center = UNUserNotificationCenter.current()
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-            lastPermissionError = granted ? nil : "Notifications are disabled. Overdue reminders remain available in the SpacedOut widget."
+            bannersAuthorized = granted
+            lastPermissionError = granted ? nil : "Notifications are off for SpacedOut. Due reminders stay visible in the SpacedOut widget or menu bar."
         } catch {
+            bannersAuthorized = false
             lastPermissionError = error.localizedDescription
         }
     }
 
-    func postDueBanner(for reminder: ReminderItem, soundEnabled: Bool = true) {
-        guard isSupportedInCurrentBundle else { return }
+    /// Reads the current system authorization, so Settings and alert routing follow changes made in System Settings.
+    func refreshAuthorizationStatus() async {
+        guard isSupportedInCurrentBundle else {
+            bannersAuthorized = false
+            return
+        }
+        let authorized: Bool = await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                continuation.resume(returning: [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus))
+            }
+        }
+        bannersAuthorized = authorized
+    }
+
+    func postDueBanner(
+        for reminder: ReminderItem,
+        soundEnabled: Bool = true,
+        offersQuietStart: Bool = true,
+        onSubmissionFailure: (@MainActor @Sendable () -> Void)? = nil
+    ) {
+        guard isSupportedInCurrentBundle else {
+            onSubmissionFailure?()
+            return
+        }
         let center = UNUserNotificationCenter.current()
 
         let content = UNMutableNotificationContent()
         if reminder.hasFirstStep {
             content.title = reminder.firstStep ?? reminder.displayTitle
             content.subtitle = reminder.displayTitle
-            content.body = "Start with this small step."
-            content.categoryIdentifier = Self.helpStartCategoryIdentifier
+            content.body = offersQuietStart ? "Start with this small step." : "Complete, skip, or move this reminder."
+            content.categoryIdentifier = offersQuietStart ? Self.helpStartCategoryIdentifier : Self.categoryIdentifier
         } else {
             content.title = "SpacedOut"
             content.subtitle = reminder.displayTitle
@@ -107,7 +141,7 @@ final class NotificationService {
             content: content,
             trigger: nil
         )
-        add(request, to: center)
+        add(request, to: center, onFailure: onSubmissionFailure)
     }
 
     func postPreAlertBanner(for reminder: ReminderItem, secondsRemaining: Int) {
@@ -136,16 +170,22 @@ final class NotificationService {
         ])
     }
 
-    private func add(_ request: UNNotificationRequest, to center: UNUserNotificationCenter) {
+    private func add(
+        _ request: UNNotificationRequest,
+        to center: UNUserNotificationCenter,
+        onFailure: (@MainActor @Sendable () -> Void)? = nil
+    ) {
         center.add(request) { [weak self] error in
             guard let error else { return }
             Task { @MainActor [weak self] in
                 self?.lastPermissionError = error.localizedDescription
+                onFailure?()
             }
         }
     }
 
     static func isCompleteAction(_ actionID: String) -> Bool { actionID == completeActionID }
+    static func isSkipAction(_ actionID: String) -> Bool { actionID == skipActionID }
     static func isSnoozeAction(_ actionID: String) -> Bool { actionID == snooze5ActionID }
     static func isStartAction(_ actionID: String) -> Bool { actionID == startActionID }
     static func isLaterAction(_ actionID: String) -> Bool { actionID == laterActionID }

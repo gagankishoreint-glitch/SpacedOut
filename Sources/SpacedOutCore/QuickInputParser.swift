@@ -10,18 +10,25 @@ public struct ParsedReminderInput: Equatable, Sendable {
     public let target: ParsedTarget
     public let matchedExplicitTime: Bool
     public let previewNotice: String?
+    /// Set when a date in the input cannot be scheduled as typed (Phase 4, U4). The app blocks submission until the user corrects it.
+    public let invalidDateReason: String?
 
     public init(
         title: String,
         target: ParsedTarget,
         matchedExplicitTime: Bool,
-        previewNotice: String? = nil
+        previewNotice: String? = nil,
+        invalidDateReason: String? = nil
     ) {
         self.title = title
         self.target = target
         self.matchedExplicitTime = matchedExplicitTime
         self.previewNotice = previewNotice
+        self.invalidDateReason = invalidDateReason
     }
+
+    public static let unreadableDateReason = "I couldn't read that date. Check the day and month, or use the calendar button to choose one."
+    public static let dateTooFarReason = "That date is more than a year away. Choose a nearer date, or enter a duration such as 2h."
 
     public var effectiveDurationSeconds: Int {
         switch target {
@@ -114,8 +121,26 @@ public enum QuickInputParser {
             let seconds = max(10, Int((bareMinutes * 60.0).rounded()))
             return ParsedReminderInput(title: "", target: .duration(seconds: seconds), matchedExplicitTime: false)
         }
+        if let bare = Double(trimmed), bare <= 0 || bare > 1440 {
+            // Same outcome as the default fallback below; the notice explains why the number was not read as minutes.
+            return ParsedReminderInput(
+                title: cleanTitle(trimmed),
+                target: .duration(seconds: max(10, fallbackDurationSeconds)),
+                matchedExplicitTime: false,
+                previewNotice: "Minutes must be from 1 to 1440"
+            )
+        }
 
         if let calendarMatch = extractCalendarDateTime(from: trimmed, now: now, calendar: calendar, locale: locale) {
+            if case .clockTime(let targetDate, _) = calendarMatch.target,
+               targetDate.timeIntervalSince(now) > TimeInterval(365 * 86_400) {
+                return ParsedReminderInput(
+                    title: cleanTitle(trimmed),
+                    target: .duration(seconds: max(10, fallbackDurationSeconds)),
+                    matchedExplicitTime: false,
+                    invalidDateReason: ParsedReminderInput.dateTooFarReason
+                )
+            }
             return calendarMatch
         }
         if let relativeMatch = extractBareRelativeDate(
@@ -126,11 +151,21 @@ public enum QuickInputParser {
         ) {
             return relativeMatch
         }
-        if containsExplicitCalendarDate(trimmed) {
+        if containsStrictCalendarDate(trimmed) {
             return ParsedReminderInput(
                 title: cleanTitle(trimmed),
                 target: .duration(seconds: max(10, fallbackDurationSeconds)),
-                matchedExplicitTime: false
+                matchedExplicitTime: false,
+                invalidDateReason: ParsedReminderInput.unreadableDateReason
+            )
+        }
+        if let keyword = relativeDayKeyword(in: trimmed) {
+            // A day word that did not form a date or time keeps the same outcome as before, but the user is told.
+            return ParsedReminderInput(
+                title: cleanTitle(trimmed),
+                target: .duration(seconds: max(10, fallbackDurationSeconds)),
+                matchedExplicitTime: false,
+                previewNotice: "No time was read from \"\(keyword)\""
             )
         }
         if let clockMatch = extractClockTime(from: trimmed, now: now, calendar: calendar) {
@@ -158,7 +193,10 @@ public enum QuickInputParser {
             var comps = DateComponents(year: y, month: m, day: d, hour: hour, minute: minute, second: 0)
             comps.calendar = calendar
             if let date = calendar.date(from: comps), date.timeIntervalSince(now) > 5 {
-                return buildDateMatch(input: input, match: match, targetDate: date, now: now)
+                let roundTrip = calendar.dateComponents([.year, .month, .day], from: date)
+                if roundTrip.year == y, roundTrip.month == m, roundTrip.day == d {
+                    return buildDateMatch(input: input, match: match, targetDate: date, now: now)
+                }
             }
         }
 
@@ -558,12 +596,13 @@ public enum QuickInputParser {
         return nil
     }
 
-    private static func containsExplicitCalendarDate(_ input: String) -> Bool {
+    /// Calendar-date shapes that must resolve to a real date. An unresolved match blocks submission (U4).
+    /// Bare day words are handled separately because they are often ordinary title words.
+    private static func containsStrictCalendarDate(_ input: String) -> Bool {
         let monthNames = monthMap.keys.sorted { $0.count > $1.count }.joined(separator: "|")
         let patterns = [
             #"\b\d{4}-\d{1,2}-\d{1,2}\b"#,
             #"\b\d{1,2}/\d{1,2}\b"#,
-            #"\b(?:today|tomorrow|tmrw)\b"#,
             #"\b(?:"# + monthNames + #")\s+\d{1,2}\b"#,
             #"\b\d{1,2}\s+(?:"# + monthNames + #")\b"#
         ]
@@ -574,6 +613,13 @@ public enum QuickInputParser {
             }
             return regex.firstMatch(in: input, range: range) != nil
         }
+    }
+
+    /// A bare day word such as "today" or "tomorrow". Possessives such as "today's" are ignored.
+    private static func relativeDayKeyword(in input: String) -> String? {
+        guard let match = firstRegexMatch(#"(?i)\b(today|tomorrow|tmrw)\b(?!['’])"#, in: input),
+              let keyword = stringGroup(1, match, input) else { return nil }
+        return keyword.lowercased()
     }
 
     private static func cleanTitle(_ raw: String) -> String {
