@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a reproducible SpacedOut problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "For example, macOS 15.x"
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version and build
+      placeholder: "Shown in About or the release filename"
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How did you install the app?
+      options:
+        - GitHub release DMG
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "List the actions that lead to the problem."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: integrations
+    attributes:
+      label: Relevant settings
+      options:
+        - label: Apple Reminders sync is enabled
+        - label: Apple Calendar sync is enabled
+        - label: Accountability watchdog is enabled
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Logs or attachments
+      description: Redact reminder titles and other personal details before attaching an activity-log export. Do not attach state.json without reviewing and redacting it.
