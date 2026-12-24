@@ -1,762 +1,360 @@
-# Draft issue set
+# Draft issues — staged rollout
 
-These are draft issue bodies, not created GitHub issues. Issue #15 remains the parent tracker. All implementation and runtime claims that have not passed candidate-SHA macOS CI are marked unverified.
+Issue #15 remains the parent tracker. This file contains the first batch of eight issue bodies, followed by deferred topics. The existing `scripts/create-issues.sh` reads only the `Title:` fields below, so running it will create this batch only. No issues are created by this document.
 
-## Issue 01
-Title: Run the full Swift build and test suite on the current candidate
+The current source candidate is not the same thing as the GitHub `main` source snapshot. The successful CI runs listed below came from docs-only pull requests based on `main`; they do not verify the separate, uncommitted 1.0.4 candidate described in the release-readiness document.
+
+## Recommended first batch
+
+### Issue 01
+Title: Build and test the exact 1.0.4 candidate on macOS CI
 Labels: ci, tests, needs-mac-verify, severity:major
 Milestone: P0 Safety net
 
 ### Summary
-Establish CI evidence for the candidate before treating source-reviewed changes as verified.
+Run the repository's macOS build and test workflow against the exact 1.0.4 candidate source and record the result.
 
 ### Evidence
-- `docs/RELEASE_READINESS.md:3` says source work has not been compiled or run.
-- `docs/RELEASE_READINESS.md:43-49` lists compilation, test execution, and CI on the exact SHA as release blockers.
+- `docs/RELEASE_READINESS.md:3,43-50` says the candidate source has not been built or tested and requires CI on its exact SHA.
+- `docs/SPACEDOUT_1.0_EXECUTION_PLAN.md:29-37` requires a GitHub-visible candidate ref and records that publishing requires authorization.
 - `.github/workflows/test.yml:1-23` runs `swift build` and `swift test` on macOS 15.
+- Runs [#93](https://github.com/gagankishoreint-glitch/SpacedOut/actions/runs/51644256572) and [#94](https://github.com/gagankishoreint-glitch/SpacedOut/actions/runs/51644264726) succeeded on docs-only PR heads. They are evidence for the source inherited from main, not the separate candidate.
 
 ### Repro steps
-1. Publish an authorized candidate ref.
-2. Run the workflow and record the SHA and run URL.
+1. Identify the exact 1.0.4 candidate commit.
+2. Make that candidate available on an authorized GitHub ref.
+3. Run the existing Swift CI workflow and record its SHA and URL.
 
 ### Expected behavior
-Both commands pass on the exact candidate SHA; failures are fixed in focused changes.
+The exact candidate builds and its full test suite passes. A green run on another source snapshot does not close this gate.
 
 ### Proposed fix
-Use the existing macOS 15 Swift CI workflow. Keep this issue open until a successful run is linked.
+Use the existing workflow without changing source. If a candidate ref cannot be published, keep the gate blocked and arrange a real Mac run on that exact checkout.
 
 ### Acceptance criteria
-- [ ] Exact candidate SHA and workflow URL are recorded.
-- [ ] `swift build` and `swift test` both pass.
-- [ ] Existing expected-failure wrappers are not removed without passing underlying tests.
+- [ ] Candidate SHA and workflow run URL are recorded in `docs/RELEASE_READINESS.md`.
+- [ ] `swift build` passes on that SHA.
+- [ ] `swift test` passes on that SHA, with expected-failure tests and failures described accurately.
+- [ ] No source change is bundled into this evidence update.
 
 ### Tests required
-Full `swift build && swift test`.
+Full macOS `swift build && swift test`.
 
 ### Needs-Mac-verify
-Yes — macOS CI and final Mac runtime QA.
+Yes — macOS runner or a Mac on the exact candidate checkout.
 
 ### Dependencies
-None.
+Maintainer must make the exact candidate available on an authorized ref or checkout.
 
-## Issue 02
-Title: Make slash-date parsing locale-aware and validate calendar dates
-Labels: bug, tests, needs-mac-verify, severity:major
-Milestone: P1 Correctness
+### Risk of breaking existing behavior
+No product behavior changes are expected. The main risk is recording a result against the wrong source SHA or overstating what the run proves.
 
-### Summary
-Confirm locale-sensitive slash-date interpretation and invalid-date rejection on the candidate.
-
-### Evidence
-- `docs/BACKLOG.md:9-13` records B1 and its intended locale behavior.
-- `docs/BACKLOG.md:54-58` records B8 and the round-trip validation source change.
-- `Sources/SpacedOutCore/QuickInputParser.swift:135-158` contains date-range fallback handling.
-- `Tests/SpacedOutCoreTests/QuickInputParserTests.swift:90-138` contains B1/B8 regressions.
-
-### Repro steps
-1. Parse ambiguous `12/01 14:00` with en_US and en_GB locales.
-2. Parse unambiguous `25/11 14:00`.
-3. Parse `2026-02-30 09:00 task`.
-
-### Expected behavior
-Ambiguous order follows the supplied locale, unambiguous order resolves consistently, and invalid calendar dates do not roll into another month.
-
-### Proposed fix
-Keep locale and calendar inputs injectable; reject dates that fail component round-trip validation.
-
-### Acceptance criteria
-- [ ] Locale fixtures cover month-first and day-first locales.
-- [ ] Leap-day and invalid-date regressions pass.
-- [ ] No existing parser tests are weakened.
-
-### Tests required
-Focused QuickInputParser tests and full `swift test`.
-
-### Needs-Mac-verify
-Yes — run the suite on macOS.
-
-### Dependencies
-Run the full candidate verification issue.
-
-## Issue 03
-Title: Define and verify quick-input fallback behavior for relative dates
-Labels: bug, ux, tests, needs-mac-verify, severity:major
-Milestone: P1 Correctness
-
-### Summary
-Verify the documented 09:00 behavior for bare today/tomorrow and make fallback interpretations clear.
-
-### Evidence
-- `docs/BACKLOG.md:15-18` records B2.
-- `docs/BACKLOG.md:77-100` records the accepted relative-date and numeric-input decisions.
-- `docs/BACKLOG.md:154-157` records the capture correction and fallback announcement work.
-- `Sources/SpacedOutCore/QuickInputParser.swift:351-366` handles bare relative-date targets.
-
-### Repro steps
-1. Try `tomorrow`, `dentist tomorrow`, `tomorrow 9`, and `today` after 09:00.
-2. Inspect the preview and resulting target.
-
-### Expected behavior
-Bare relative dates use the documented default; ambiguous fragments remain title text or use the configured fallback with a visible notice.
-
-### Proposed fix
-Preserve the decisions in BACKLOG D1–D5 and ensure the preview communicates fallback without silently changing the user's text.
-
-### Acceptance criteria
-- [ ] Regressions cover relative dates at both input edges.
-- [ ] Past-09:00 today shows the documented fallback notice.
-- [ ] Preview and created reminder agree.
-
-### Tests required
-Parser and capture presentation tests; full `swift test`.
-
-### Needs-Mac-verify
-Yes — verify capture and announcements with keyboard and VoiceOver.
-
-### Dependencies
-Make slash-date parsing locale-aware and validate calendar dates.
-
-## Issue 04
-Title: Apply external reschedules during quiet start and in-progress states
-Labels: bug, tests, needs-mac-verify, severity:major
-Milestone: P1 Correctness
-
-### Summary
-Verify external Apple Reminders/Calendar reschedules reconcile while a reminder is starting or in progress.
-
-### Evidence
-- `docs/BACKLOG.md:20-24` records B3.
-- `Sources/SpacedOutCore/TimerEngine.swift:796-820` reconciles existing provider items.
-- `Sources/SpacedOutCore/TimerEngine.swift:912-947` applies external target dates and clears help-start state.
-
-### Repro steps
-1. Enable one Apple sync destination.
-2. Start a reminder, then change its external due time to a future time and separately to an already-due time.
-3. Reconcile.
-
-### Expected behavior
-The external target is applied, stale start state is cleared, and due handling follows the new target.
-
-### Proposed fix
-Retain the targeted reconciliation behavior and add regression coverage for both future and already-due updates.
-
-### Acceptance criteria
-- [ ] Both reschedule cases pass.
-- [ ] Sync IDs and local reminder identity remain intact.
-- [ ] No external item is completed or deleted by rescheduling.
-
-### Tests required
-Focused TimerEngine sync regressions and full `swift test`.
-
-### Needs-Mac-verify
-Yes — verify EventKit read-back and permission behavior with disposable items.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 05
-Title: Preserve quiet-start state across pause and resume
-Labels: bug, tests, needs-mac-verify, severity:major
-Milestone: P1 Correctness
-
-### Summary
-Verify pause/resume does not immediately re-alert or lose remaining quiet-start time.
-
-### Evidence
-- `docs/BACKLOG.md:26-33` records B4 and its manual verification needs.
-- `Sources/SpacedOutCore/TimerEngine.swift:380-396` adjusts active quiet-start timing.
-- `Sources/SpacedOutCore/TimerEngine.swift:490-522` handles resume state.
-
-### Repro steps
-1. Start a due reminder's quiet countdown.
-2. Pause, wait, then resume.
-3. Observe countdown, alert queue, and another reminder becoming due.
-
-### Expected behavior
-The quiet countdown resumes with the correct remainder; unrelated due reminders remain eligible.
-
-### Proposed fix
-Keep pause/resume state transitions explicit and cover the queue interaction with deterministic clock tests.
-
-### Acceptance criteria
-- [ ] Resume does not immediately re-alert the same reminder.
-- [ ] Remaining countdown is preserved after restart.
-- [ ] An unrelated due reminder can be presented.
-
-### Tests required
-B4 TimerEngine regressions and full `swift test`.
-
-### Needs-Mac-verify
-Yes — verify the actual alert UI can reach the sequence.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 06
-Title: Clamp scheduled target dates and define adjustment and snooze eligibility
-Labels: bug, tests, needs-mac-verify, severity:major
-Milestone: P1 Correctness
-
-### Summary
-Verify B9–B11 safeguards: target-date clamping, Starting adjustments, and snooze status checks.
-
-### Evidence
-- `docs/BACKLOG.md:60-75` records B9, B10, and B11.
-- `Sources/SpacedOutCore/TimerEngine.swift:207-229` clamps creation targets.
-- `Sources/SpacedOutCore/TimerEngine.swift:380-396` adjusts Starting state.
-- `Sources/SpacedOutCore/TimerEngine.swift:626-639` limits snooze eligibility.
-
-### Repro steps
-1. Create and edit a target more than 365 days away.
-2. Adjust remaining time during Starting.
-3. Attempt snooze while Scheduled, Paused, Due, and Starting.
-
-### Expected behavior
-Targets respect the documented bound; Starting remains Starting after adjustment; only eligible states snooze.
-
-### Proposed fix
-Keep the defensive bounds and explicit state guard; document exact edge behavior in tests.
-
-### Acceptance criteria
-- [ ] Creation and editing clamp absolute targets.
-- [ ] Starting adjustment preserves its state and outcome baseline.
-- [ ] Snooze rejects ineligible states and accepts Due/active Starting.
-- [ ] Existing tests remain intact.
-
-### Tests required
-B9–B11 deterministic TimerEngine regressions and full `swift test`.
-
-### Needs-Mac-verify
-Yes — full macOS CI.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 07
-Title: Complete alert interaction QA across displays, Spaces, and focus modes
-Labels: bug, ux, accessibility, needs-mac-verify, severity:major
-Milestone: P2 Honest outcomes
-
-### Summary
-Verify the current alert and widget flow on real macOS desktops, including multi-display behavior and interruption settings.
-
-### Evidence
-- `docs/BACKLOG.md:35-52` describes Skip, non-blocking alerts, and keyboard guard work as source-reviewed/unverified.
-- `docs/BACKLOG.md:186-194` records multi-display and key-window concerns.
-- `docs/PHASE2_MANUAL_QA.md:17-27` lists presentation, Spaces, multiple-display, and keyboard checks.
-- `Sources/SpacedOutApp/Windows/FullScreenAlertController.swift` builds alert windows per connected display (source reviewed; runtime unverified).
-
-### Repro steps
-1. Use two displays, multiple Spaces, and a full-screen app.
-2. Repeat with Focus/Do Not Disturb enabled and notifications denied.
-3. Trigger simultaneous reminders and use keyboard and mouse actions.
-
-### Expected behavior
-Alerts remain actionable, do not unexpectedly steal focus or cover unrelated work, and respect macOS notification behavior.
-
-### Proposed fix
-Use the manual QA checklist to record observed behavior and file narrowly scoped follow-ups for each reproducible defect.
-
-### Acceptance criteria
-- [ ] Multi-display, Spaces, full-screen app, Focus/DND, and denied-permission cases are recorded.
-- [ ] Queue behavior is consistent with the manual checklist.
-- [ ] Keyboard guard and mouse actions are verified.
-
-### Tests required
-Existing alert policy tests plus manual Mac QA.
-
-### Needs-Mac-verify
-Yes — real Mac, preferably two displays.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 08
-Title: Add an always-reachable emergency exit for blocking alert surfaces
-Labels: enhancement, ux, accessibility, needs-mac-verify, severity:major
-Milestone: P2 Honest outcomes
-
-### Summary
-Review the blocking preview and any remaining full-attention surfaces for an obvious escape route.
-
-### Evidence
-- `docs/BACKLOG.md:192-194` notes the key-panel/focus decision is open.
-- `docs/PHASE2_MANUAL_QA.md:17-27` distinguishes ordinary non-blocking alerts from the preview path.
-- `Sources/SpacedOutApp/AppCoordinator.swift:633-650` contains quit/watchdog behavior (source reference; interaction implications unverified).
-
-### Repro steps
-1. Open the explicit alert preview and test Escape, app switching, and Command-Q.
-2. Repeat while a watchdog-eligible active reminder exists.
-
-### Expected behavior
-Users can always get out without marking a reminder complete or losing it.
-
-### Proposed fix
-Define and implement an explicit escape action that preserves reminder state; verify watchdog and quit semantics.
-
-### Acceptance criteria
-- [ ] Escape/close/quit behavior is documented and tested.
-- [ ] Leaving the alert does not complete or skip the reminder.
-- [ ] Watchdog behavior is clear and reversible.
-
-### Tests required
-Policy tests where possible and manual Mac QA.
-
-### Needs-Mac-verify
-Yes — actual keyboard, focus, and watchdog behavior.
-
-### Dependencies
-Complete alert interaction QA across displays, Spaces, and focus modes.
-
-## Issue 09
-Title: Verify timer behavior across DST, timezone changes, clock changes, and sleep
-Labels: bug, tests, needs-mac-verify, severity:major
-Milestone: P1 Correctness
-
-### Summary
-Characterize absolute target-date behavior under system time changes and sleep/wake.
-
-### Evidence
-- `Sources/SpacedOutCore/TimerEngine.swift:198-229` stores scheduled targets as dates.
-- `Sources/SpacedOutApp/AppCoordinator.swift:96-115` re-evaluates after sleep/wake.
-- `docs/PHASE2_MANUAL_QA.md:63-73` includes lifecycle and sleep/wake verification.
-- No checked-in evidence found that DST, timezone changes, or manual clock changes were exercised; these remain unverified.
-
-### Repro steps
-1. Schedule reminders across a DST boundary and change timezone before due.
-2. Change the system clock forward and backward.
-3. Sleep through a due time and wake the Mac.
-
-### Expected behavior
-The app's interpretation of an absolute target and wake recovery is consistent and documented.
-
-### Proposed fix
-Specify whether scheduled reminders represent a wall-clock local time or an absolute instant, then align parser, persisted target, and tests.
-
-### Acceptance criteria
-- [ ] DST and timezone expectations are explicit.
-- [ ] Manual clock change cases are covered with deterministic tests or marked manual-only.
-- [ ] Sleep/wake results are recorded.
-
-### Tests required
-Deterministic date tests and manual Mac checks.
-
-### Needs-Mac-verify
-Yes — clock and sleep/wake runtime checks.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 10
-Title: Document watchdog uninstall and app-removal cleanup
-Labels: enhancement, docs, privacy, needs-mac-verify, severity:major
-Milestone: P6 Trust and distribution
-
-### Summary
-Make lifecycle cleanup behavior explicit for LaunchAgent state, app deletion, and user disablement.
-
-### Evidence
-- `Sources/SpacedOutApp/Services/WatchdogService.swift:8-48` defines a LaunchAgent label and plist path.
-- `Sources/SpacedOutApp/Services/WatchdogService.swift:147-199` checks watchdog settings and pending reminders.
-- `docs/RELEASE_READINESS.md:63-70` lists local runtime limitations and disclosures.
-
-### Repro steps
-1. Enable the watchdog, then disable it.
-2. Quit and remove the app bundle while the LaunchAgent is armed.
-3. Inspect LaunchAgents and state files.
-
-### Expected behavior
-The user can remove app-owned background registration and understands what deleting the app does not remove.
-
-### Proposed fix
-Document cleanup steps and verify whether uninstall cleanup can be made automatic without assuming app-deletion hooks.
-
-### Acceptance criteria
-- [ ] Disable path removes the owned LaunchAgent.
-- [ ] App deletion behavior and residual files are documented.
-- [ ] No unrelated LaunchAgent or user data is removed.
-
-### Tests required
-Existing watchdog policy tests and manual Mac uninstall/cleanup checks.
-
-### Needs-Mac-verify
-Yes — launchd and app-removal behavior.
-
-### Dependencies
-None.
-
-## Issue 11
-Title: Verify corrupt-state recovery and backup/export/import paths
-Labels: bug, enhancement, tests, needs-mac-verify, severity:major
-Milestone: P1 Correctness
-
-### Summary
-Complete runtime verification for damaged state recovery and document a safe backup and restore path.
-
-### Evidence
-- `docs/RELEASE_READINESS.md:93-97` specifies bundle and corrupt-file runtime checks.
-- `docs/PHASE2_MANUAL_QA.md:90-99` includes damaged-file and storage checks.
-- `Sources/SpacedOutCore/Persistence.swift:61-123` implements the JSON store (source reviewed; runtime behavior unverified).
-
-### Repro steps
-1. Back up state.json.
-2. Replace it with invalid JSON and launch.
-3. Repeat launch, then Reset Everything; inspect only app-owned backups.
-
-### Expected behavior
-Recovery is non-destructive, bounded, and does not remove unrelated files. Restore steps are clear.
-
-### Proposed fix
-Run and document the existing recovery checklist; add a user-facing export/import path only after requirements are specified.
-
-### Acceptance criteria
-- [ ] Corrupt input is preserved in an owned backup.
-- [ ] Repeated identical failures do not grow backup count without bound.
-- [ ] Reset removes only documented app-owned data.
-- [ ] Backup/restore instructions are written.
-
-### Tests required
-Persistence and recovery suite plus manual file-system checks.
-
-### Needs-Mac-verify
-Yes — verify file permissions, backups, reset, and restore.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 12
-Title: Review shortcut conflicts and menu-bar crowding
-Labels: ux, enhancement, needs-mac-verify, severity:minor
-Milestone: UX and growth
-
-### Summary
-Assess discoverability and conflicts for the default Option-Space shortcut and the menu-bar surface.
-
-### Evidence
-- `README.md:19-21` documents Option-Space quick capture.
-- `Sources/SpacedOutCore/Models.swift:645-689` contains shortcut and widget defaults.
-- No repo evidence found for a conflict audit with other launchers; this remains unverified.
-
-### Repro steps
-1. Run with common launcher utilities enabled and test Option-Space.
-2. Use the app with a crowded menu bar and a hidden menu-bar item.
-
-### Expected behavior
-The shortcut conflict is discoverable and recoverable; users can reach the app even when the menu bar is crowded.
-
-### Proposed fix
-Test common configurations; improve shortcut reassignment and alternate access only when justified by findings.
-
-### Acceptance criteria
-- [ ] Conflicts and recovery are documented.
-- [ ] Menu-bar access is verified at common display scales.
-- [ ] Any new defaults preserve existing settings.
-
-### Tests required
-Manual Mac usability checks.
-
-### Needs-Mac-verify
-Yes — shortcut and menu-bar interaction.
-
-### Dependencies
-Product validation with five Mac users.
-
-## Issue 13
-Title: Make privacy disclosures and title redaction consistent
-Labels: privacy, enhancement, docs, needs-mac-verify, severity:major
-Milestone: P3 Honest stats
-
-### Summary
-Review local plaintext storage, activity-log title exposure, and export redaction end to end.
-
-### Evidence
-- `docs/PHASE5_PRIVACY_RETENTION.md:1-8` documents plaintext state and open encryption decision.
-- `docs/PHASE5_PRIVACY_RETENTION.md:31-50` documents export title choices and title-bearing activity-log details.
-- `docs/RELEASE_READINESS.md:63-70` lists local data limitations.
-- `docs/BACKLOG.md:130-132` records S5.
-
-### Repro steps
-1. Create a reminder with a title, first step, and private reason.
-2. Inspect state.json and activity log.
-3. Export ICS and activity log with and without titles.
-
-### Expected behavior
-Disclosures match actual storage; Omit Titles removes titles from exports; private fields are not implied to be encrypted.
-
-### Proposed fix
-Verify existing redaction and decide whether in-app activity log should hide title-bearing details. Keep encryption as a separate decision.
-
-### Acceptance criteria
-- [ ] Storage disclosure matches source and runtime permissions.
-- [ ] Omit Titles output contains no reminder title text.
-- [ ] In-app title retention decision is recorded.
-- [ ] No encryption claim is made unless implemented and verified.
-
-### Tests required
-Privacy/export tests plus manual export inspection.
-
-### Needs-Mac-verify
-Yes — inspect actual state and exports.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 14
-Title: Publish precise definitions for every History and Insights number
-Labels: enhancement, docs, tests, severity:major
-Milestone: P3 Honest stats
-
-### Summary
-Make every displayed statistic traceable to recorded fields, with honest missing-data and sample-threshold wording.
-
-### Evidence
-- `docs/PHASE5_METRICS.md:1-18` defines inputs and status.
-- `docs/PHASE5_METRICS.md:20-54` defines outcomes and metrics.
-- `docs/PHASE5_METRICS.md:58-81` describes alternatives and current tests.
-
-### Repro steps
-Review each History/Insights tile and compare it with the formula and source fields.
-
-### Expected behavior
-Labels distinguish wall-clock recorded time from focus time; skips and missing values are not represented as completions or observed zeros.
-
-### Proposed fix
-Resolve the open metric-definition decisions and keep copy, calculation, and tests aligned.
-
-### Acceptance criteria
-- [ ] Every visible number has a formula, source, sample threshold, and missing-data rule.
-- [ ] Provisional definitions are approved or marked provisional in UI/docs.
-- [ ] Tests cover each outcome and rounding rule.
-
-### Tests required
-Phase5PrivacyTests, metric definition tests, and full suite.
-
-### Needs-Mac-verify
-Yes — confirm visible wording and VoiceOver output.
-
-### Dependencies
-None.
-
-## Issue 15
-Title: Add staged adaptive learning instrumentation with a cold-start guarantee
-Labels: adaptive, tests, privacy, needs-mac-verify, severity:major
-Milestone: P4 Adaptive model
-
-### Summary
-Define a minimal, privacy-reviewed event record before any adaptive model uses history.
-
-### Evidence
-- `docs/SPACEDOUT_1.0_EXECUTION_PLAN.md:47-52` separates outcomes, privacy, adaptive insights, and actions.
-- `Sources/SpacedOutCore/Models.swift:58-60` contains event timing fields.
-- `docs/PHASE7_ADAPTIVE_INSIGHTS.md:1-5,69-83` describes read-only insights and provisional thresholds.
-
-### Repro steps
-Review which fields are recorded at alert submission, first action, start, snooze, skip, and completion.
-
-### Expected behavior
-Cold start behaves exactly like current standard mode; data collection is limited to local app behavior and clearly documented.
-
-### Proposed fix
-Approve instrumentation semantics and migration tests first; then build a pure read-only model against synthetic fixtures; only later propose optional actions.
-
-### Acceptance criteria
-- [ ] Event meanings and nullability are documented.
-- [ ] Backward-compatible decode defaults and migration tests exist for any persisted additions.
-- [ ] Cold-start output is identical to standard behavior.
-- [ ] No telemetry or network collection is introduced.
-
-### Tests required
-Migration fixtures, hand-computed model cases, and property tests for thresholds/budgets.
-
-### Needs-Mac-verify
-Yes — persistence migration and UI disclosure.
-
-### Dependencies
-Publish precise definitions for every History and Insights number.
-
-## Issue 16
-Title: Gate adaptive actions behind explicit controls and a daily pressure budget
-Labels: adaptive, enhancement, ux, privacy, tests, severity:major
-Milestone: P5 Adaptive actions
-
-### Summary
-Keep any future adaptive suggestions optional, explainable, bounded, and resettable.
-
-### Evidence
-- `docs/SPACEDOUT_1.0_EXECUTION_PLAN.md:47-52` places read-only insights before actions.
-- `docs/PHASE7_ADAPTIVE_INSIGHTS.md:69-83` contains provisional model thresholds.
-- `docs/BACKLOG.md:270-278` notes adaptive insight implementation is source-reviewed, not verified.
-
-### Repro steps
-Exercise cold-start, sparse-data, declining-data, reset, and daily-limit cases in a future action prototype.
-
-### Expected behavior
-No action changes occur without an enabled setting and user-visible reason; reset restores cold-start behavior.
-
-### Proposed fix
-Separate actions from model calculation; require a master switch, per-action reason, daily budget, and Reset Learning.
-
-### Acceptance criteria
-- [ ] Actions are off by default.
-- [ ] Every suggestion shows its reason and evidence window.
-- [ ] Daily budget prevents repeated pressure.
-- [ ] Reset Learning clears only adaptive state and is reversible only through new observation.
-- [ ] Cold start matches standard behavior.
-
-### Tests required
-Pure policy tests for switch, reason, budget, reset, and cold-start equivalence.
-
-### Needs-Mac-verify
-Yes — settings and interaction behavior.
-
-### Dependencies
-Add staged adaptive learning instrumentation with a cold-start guarantee.
-
-## Issue 17
-Title: Complete accessibility verification for VoiceOver, keyboard, motion, text, and contrast
-Labels: accessibility, ux, tests, needs-mac-verify, severity:major
-Milestone: UX and growth
-
-### Summary
-Verify assistive technology and display preferences across the app's six surfaces.
-
-### Evidence
-- `docs/BACKLOG.md:159-174` lists accessibility and interaction review items.
-- `docs/PHASE2_MANUAL_QA.md:28-59` specifies VoiceOver, keyboard, contrast, and Reduce Motion checks.
-- Current docs mark runtime accessibility traversal as unverified.
-
-### Repro steps
-Check Today, Capture, Timer, Alerts, Insights, and Settings using VoiceOver, Full Keyboard Access, Reduce Motion, Increase Contrast, and larger text settings.
-
-### Expected behavior
-All actions are labelled and reachable; state changes remain understandable without motion or color alone; text remains usable at supported sizes.
-
-### Proposed fix
-Record failures per surface and fix in small, testable UI changes.
-
-### Acceptance criteria
-- [ ] VoiceOver traversal and labels are recorded.
-- [ ] Keyboard order is complete.
-- [ ] Reduce Motion and contrast behavior are verified.
-- [ ] Text scaling and clipping are reviewed at compact and regular sizes.
-
-### Tests required
-Automated accessibility-value tests where available plus manual checks.
-
-### Needs-Mac-verify
-Yes — all listed accessibility checks.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 18
-Title: Validate first-run flow, visual system, and low-pressure copy with Mac users
-Labels: ux, docs, accessibility, severity:minor
-Milestone: UX and growth
-
-### Summary
-Test whether the first quick capture succeeds without setup friction and whether wording feels supportive rather than guilt-inducing.
-
-### Evidence
-- `README.md:17-25` documents quick capture and first-step behavior.
-- `docs/SPACEDOUT_1.0_EXECUTION_PLAN.md:48-50` describes design and interface work.
-- `docs/BACKLOG.md:231-268` lists design-system and UX gaps.
-
-### Repro steps
-Show the current app to five Mac users without coaching. Ask them to create a timer, schedule a reminder, and find the due action.
-
-### Expected behavior
-Users understand the core promise and complete the first capture; feedback is recorded without collecting personal task content.
-
-### Proposed fix
-Write 2–3 promise variants and a short observation script; summarize findings and revise the roadmap based on evidence.
-
-### Acceptance criteria
-- [ ] Five sessions are completed or clearly marked pending.
-- [ ] Findings include observed friction, not inferred preferences.
-- [ ] Copy avoids scoring, guilt, or pressure language.
-- [ ] No code change is bundled into research.
-
-### Tests required
-No automated tests; attach the user-research notes.
-
-### Needs-Mac-verify
-No — user sessions require a Mac but are research, not platform QA.
-
-### Dependencies
-None.
-
-## Issue 19
-Title: Prepare signed and notarized distribution and align website claims
-Labels: distribution, docs, privacy, needs-mac-verify, severity:major
-Milestone: P6 Trust and distribution
-
-### Summary
-Reduce install friction and ensure download-page claims match the shipped behavior.
-
-### Evidence
-- `README.md:7-15` says releases are not notarized and describes the install override.
-- `project.yml:20-37` sets ad-hoc signing and disables hardened runtime.
-- `docs/BACKLOG.md:125-128` records S4.
-- `docs/RELEASE_READINESS.md:43-59` lists signing and notarization as a blocker.
-
-### Repro steps
-Review release packaging settings and compare the website download/install text with current in-app behavior.
-
-### Expected behavior
-A release is signed/notarized only with maintainer credentials; website compatibility and privacy statements match the exact release.
-
-### Proposed fix
-Prepare a documented signing/notarization plan and website copy review. Do not add credentials or claim notarization before verification.
-
-### Acceptance criteria
-- [ ] Maintainer-provided signing requirements are documented.
-- [ ] Hardened-runtime and notarization output is verified on a release candidate.
-- [ ] Website and README claims are checked against current build.
-- [ ] Install steps are tested on a clean Mac.
-
-### Tests required
-Build/package checks and clean-machine install QA.
-
-### Needs-Mac-verify
-Yes — signing, notarization, Gatekeeper, and install flow.
-
-### Dependencies
-Run the full Swift build and test suite on the current candidate.
-
-## Issue 20
-Title: Expand test coverage for lifecycle, notifications, sync conflicts, and release QA
-Labels: tests, ci, needs-mac-verify, severity:major
+### Issue 02
+Title: Execute and record the consolidated manual Mac QA checklist for 1.0.4
+Labels: tests, needs-mac-verify, severity:major
 Milestone: P0 Safety net
 
 ### Summary
-Close gaps that cannot be established by Core unit tests alone.
+Run the existing end-to-end Mac checklist on the exact 1.0.4 candidate and record actual results.
 
 ### Evidence
-- `docs/PHASE2_MANUAL_QA.md:5-27` covers outcomes, recovery, notifications, and multiple displays.
-- `docs/PHASE2_MANUAL_QA.md:90-99` covers recovery and storage.
-- `docs/RELEASE_READINESS.md:22-41` records current test and runtime evidence as absent.
-- `.github/workflows/test.yml:1-26` runs package build and unit tests but no UI test target.
+- `docs/RELEASE_READINESS.md:43-50` lists final manual QA as a release blocker.
+- `docs/PHASE2_MANUAL_QA.md:1-99` covers migrations, outcomes, notification actions, sync, lifecycle, displays, accessibility, privacy, and recovery.
+- `docs/SPACEDOUT_1.0_EXECUTION_PLAN.md:63-76` describes the consolidated final QA gate.
 
 ### Repro steps
-Compare the current test target with the consolidated manual QA checklist and identify each item with no automated or manual evidence.
+Use a disposable test profile and the exact candidate build. Record pass, fail, or not-run for each checklist item, including macOS version, build SHA, display setup, and steps.
 
 ### Expected behavior
-Lifecycle and system integration risks have explicit test ownership and recorded evidence.
+No item is reported as passed unless it was actually run. Defects link to focused follow-up issues.
 
 ### Proposed fix
-Keep deterministic Core tests in CI; maintain and execute a single Mac QA checklist for EventKit, notifications, watchdog, sleep/wake, display, and accessibility.
+Use `docs/PHASE2_MANUAL_QA.md` as the single checklist. Add only evidence and narrowly scoped defect references.
 
 ### Acceptance criteria
-- [ ] Each checklist item is pass/fail/not-run with macOS and candidate SHA.
-- [ ] UI/system tests are added only if they can run reliably in CI.
-- [ ] No manual check is reported as passed unless performed.
+- [ ] Sleep/wake, clock/timezone changes, and long timers are recorded.
+- [ ] Notifications, Focus/Do Not Disturb, Spaces, full-screen apps, and multi-display behavior are recorded.
+- [ ] EventKit sync, Skip, external reschedule, and watchdog lifecycle are recorded with disposable data.
+- [ ] Corrupt-state recovery, reset, export, and file permissions are recorded.
+- [ ] VoiceOver, keyboard navigation, Reduce Motion, contrast, and text sizing are recorded.
+- [ ] Every entry includes the exact build and environment; unrun entries remain pending.
 
 ### Tests required
-Full CI suite plus consolidated manual checklist.
+Complete the consolidated manual checklist; link automation runs from Issue 01.
 
 ### Needs-Mac-verify
-Yes — system integration and desktop UI.
+Yes — real Mac and the exact candidate build.
 
 ### Dependencies
-Run the full Swift build and test suite on the current candidate.
+Build and test the exact 1.0.4 candidate on macOS CI.
+
+### Risk of breaking existing behavior
+QA itself changes nothing. Any fixes discovered should be separate, focused changes because alert, sync, persistence, and accessibility behavior can affect existing users.
+
+### Issue 03
+Title: Verify external rescheduling through Apple Reminders and Calendar
+Labels: bug, tests, needs-mac-verify, severity:major
+Milestone: P1 Correctness
+
+### Summary
+Verify that changing an Apple-synced due time while a reminder is in quiet start or in progress updates the local reminder and its due behavior.
+
+### Evidence
+- `docs/BACKLOG.md:20-24` records B3 and its future-date and already-due regression cases.
+- `Tests/SpacedOutCoreTests/TimerEngineTests.swift:801-860` contains both B3 mock-provider regression tests.
+- `Sources/SpacedOutCore/TimerEngine.swift:796-820,912-947` contains reconciliation and target-date application.
+- The Core regressions are present on main; actual EventKit read-back remains unverified in the manual checklist.
+
+### Repro steps
+1. In a disposable profile, enable one Apple sync destination and create a synced reminder.
+2. Start its quiet countdown.
+3. Change its date in Apple Reminders or Calendar to a future date, then repeat with a past-due date.
+4. Wait for reconciliation and inspect the local state and alert queue.
+
+### Expected behavior
+The new external date is applied, stale quiet-start state is cleared, and a past-due item becomes actionable without completing or deleting the Apple item.
+
+### Proposed fix
+First run the existing Core regressions and the EventKit manual steps. Change source only if the Mac run demonstrates a defect.
+
+### Acceptance criteria
+- [ ] Future reschedule changes the local target and later alerts at the new time.
+- [ ] Already-due reschedule becomes actionable.
+- [ ] Reminder identity and sync identifiers remain intact.
+- [ ] No external item is completed or deleted as a side effect.
+
+### Tests required
+Existing B3 Core regressions, full `swift test`, and manual EventKit checks.
+
+### Needs-Mac-verify
+Yes — Apple Reminders/Calendar access with disposable items.
+
+### Dependencies
+Build and test the exact 1.0.4 candidate on macOS CI.
+
+### Risk of breaking existing behavior
+A reconciliation fix could overwrite a newer local edit or change a started reminder's state. Preserve local identity and test both future and already-due changes.
+
+### Issue 04
+Title: Verify quiet-start pause and resume in the macOS UI
+Labels: bug, tests, ux, needs-mac-verify, severity:major
+Milestone: P1 Correctness
+
+### Summary
+Verify the source-level pause/resume correction through the actual alert and floating-row controls.
+
+### Evidence
+- `docs/BACKLOG.md:26-33` records B4 and says UI reachability and manual verification remain open.
+- `Tests/SpacedOutCoreTests/TimerEngineTests.swift:742-799` contains deterministic pause/resume and unrelated-due tests.
+- `Sources/SpacedOutCore/TimerEngine.swift:490-522` handles resume timing.
+- Core CI is green on main, but that does not establish AppKit interaction or real alert routing.
+
+### Repro steps
+1. Start a due reminder's two-minute quiet countdown.
+2. Pause it from each available surface, wait, and resume it.
+3. While paused, let another reminder become due; repeat after restarting the app.
+
+### Expected behavior
+The original item retains the quiet-start state and remaining time, does not immediately re-alert, and does not block an unrelated due reminder.
+
+### Proposed fix
+Record the UI result first. Make a focused fix only if the real Mac behavior disagrees with the passing Core regression.
+
+### Acceptance criteria
+- [ ] Pause/resume is reachable from every documented surface.
+- [ ] Remaining time and state match between the alert and floating row.
+- [ ] Resume does not trigger an immediate duplicate alert.
+- [ ] Another due reminder remains actionable.
+- [ ] Restart preserves the paused quiet-start state.
+
+### Tests required
+Existing B4 TimerEngine regressions, full `swift test`, and manual UI checks.
+
+### Needs-Mac-verify
+Yes — real alert, row, and restart interaction.
+
+### Dependencies
+Build and test the exact 1.0.4 candidate on macOS CI.
+
+### Risk of breaking existing behavior
+Changing pause timing may affect ordinary paused timers and due-queue ordering. Keep any fix scoped to Starting/quiet-start state and retain existing timer tests.
+
+### Issue 05
+Title: Make Core date preview formatting honor the supplied locale
+Labels: bug, tests, severity:minor
+Milestone: P1 Correctness
+
+### Summary
+Make quick-input preview and formatted target-date output deterministic when the caller supplies a locale with its calendar.
+
+### Evidence
+- `docs/BACKLOG.md:225-229` records BUG-105.
+- `Sources/SpacedOutCore/QuickInputParser.swift:70-87` formats the preview with `Locale.current`.
+- `Sources/SpacedOutCore/Models.swift:172-189` formats target dates with `Locale.current`.
+
+### Repro steps
+1. Call parsing with an injected calendar and two different locale identifiers while the process locale remains unchanged.
+2. Compare `formatTarget` preview output and `formattedTargetDate`.
+
+### Expected behavior
+The displayed date and time use the locale selected for the parse/display context; output is deterministic for an injected locale and calendar.
+
+### Proposed fix
+Thread an explicit locale through the two formatting paths, defaulting to the current locale for existing callers.
+
+### Acceptance criteria
+- [ ] The injected locale controls month/day and time presentation.
+- [ ] Existing callers retain the current system-locale default.
+- [ ] Tests cover at least month-first and day-first locale examples.
+- [ ] Persisted dates and parser date interpretation do not change.
+
+### Tests required
+Deterministic formatter tests plus the full Core suite.
+
+### Needs-Mac-verify
+No for formatter logic; yes if the UI preview changes visibly across system locales.
+
+### Dependencies
+None.
+
+### Risk of breaking existing behavior
+Date text may change for users whose system locale differs from the locale supplied by a caller. Keep default callers on `Locale.current` and test display output without changing stored target dates.
+
+### Issue 06
+Title: Verify Skip outcome and timing fields against real alert actions
+Labels: bug, tests, privacy, needs-mac-verify, severity:major
+Milestone: P2 Honest outcomes
+
+### Summary
+Verify that Skip remains distinct from Complete and that event timing fields reflect the recorded actions without claiming the OS displayed a notification.
+
+### Evidence
+- `docs/BACKLOG.md:35-40` describes Skip and timing semantics; it remains source-reviewed with manual QA pending.
+- `Sources/SpacedOutCore/Models.swift:58-60,776-803` includes timing fields and schema version 4.
+- `Tests/SpacedOutCoreTests/TimerEngineTests.swift:69-145,269-296` covers Skip persistence and schema-v3 migration.
+- `docs/PHASE2_MANUAL_QA.md:5-15` gives the manual outcome and migration checks.
+
+### Repro steps
+1. Migrate a disposable schema-v3 state fixture.
+2. Trigger a reminder, choose Skip from Due and Starting, and repeat with a linked Apple reminder.
+3. Inspect History, completed stats, persisted timing fields, and the external Apple item after repeated sync.
+
+### Expected behavior
+Skip records a skipped outcome, does not count as completion, and does not complete or delete linked Apple data. `alertShownAt` is treated as the notification-request submission time, not confirmed display; first-action timing matches the recorded action.
+
+### Proposed fix
+Run existing tests and Mac QA. Fix only a demonstrated mismatch; preserve the schema-v4 migration contract and timing-field meanings.
+
+### Acceptance criteria
+- [ ] Skip from Due and Starting produces Skipped history.
+- [ ] Skip does not increment completed counts.
+- [ ] Linked Apple items remain open and are not deleted after repeated sync.
+- [ ] Legacy v3 records still load; absent new optional fields remain absent/defaulted.
+- [ ] Timing values match the action sequence and are described as submission-time proxies where applicable.
+
+### Tests required
+Existing Skip and schema migration regressions, full `swift test`, and manual EventKit checks.
+
+### Needs-Mac-verify
+Yes — notification actions, widget actions, and EventKit reconciliation.
+
+### Dependencies
+Build and test the exact 1.0.4 candidate on macOS CI.
+
+### Risk of breaking existing behavior
+Outcome and timestamp changes could alter History, metrics, exports, or old state decoding. Do not change schema or reinterpret saved timestamps without a migration test and explicit evidence.
+
+### Issue 07
+Title: Correct README wording for due alerts and current feature status
+Labels: docs, ux, needs-mac-verify, severity:minor
+Milestone: P2 Honest outcomes
+
+### Summary
+Align the README's description of due alerts and roadmap status with the current source and verified release evidence.
+
+### Evidence
+- `README.md:8,26,32-45` describes choosing a full-screen alert when due and marks later phases planned.
+- `Sources/SpacedOutCore/Models.swift:458-462` says legacy full-screen selections now use native banners and the floating widget.
+- `docs/BACKLOG.md:43-52` describes ordinary due presentation as notification/widget and flags interaction verification as pending.
+- `docs/PHASE2_MANUAL_QA.md:17-27` describes the ordinary flow and preview keyboard guard.
+
+### Repro steps
+Compare README alert and roadmap claims with the current settings labels, source mappings, backlog, and release-readiness evidence.
+
+### Expected behavior
+A new user can tell which surfaces present ordinary due reminders, what the full-screen preview is for, and which phases are planned versus source-reviewed or verified.
+
+### Proposed fix
+Update only the inaccurate copy after confirming current labels and flows. Keep privacy and install claims unchanged unless separate evidence justifies a change.
+
+### Acceptance criteria
+- [ ] README does not promise an ordinary full-screen due alert if the selected setting maps to banners/widget.
+- [ ] Preview behavior is described separately from ordinary alert behavior.
+- [ ] Roadmap statuses match the execution plan and evidence level.
+- [ ] Existing install, privacy, and compatibility claims are not broadened.
+
+### Tests required
+Review links and wording against source/docs; no automated tests.
+
+### Needs-Mac-verify
+Yes — confirm visible alert labels and flow on the current app build before changing user-facing claims.
+
+### Dependencies
+Run the exact candidate CI and the relevant alert portion of the manual Mac QA checklist.
+
+### Risk of breaking existing behavior
+Copy changes could mislead users if source mappings or UI labels differ from docs. Verify the live build before publishing the wording.
+
+### Issue 08
+Title: Reconcile backlog and release-readiness claims with current CI evidence
+Labels: docs, ci, tests, needs-mac-verify, severity:major
+Milestone: P0 Safety net
+
+### Summary
+Separate successful CI evidence for main from the unverified 1.0.4 candidate and remove stale environment-specific claims when evidence supports it.
+
+### Evidence
+- `docs/RELEASE_READINESS.md:3,22-50` says nothing has been compiled/run and CI has not run on the branch.
+- `docs/BACKLOG.md:5,20-28,54-62,113-118,272-278,316` has status text that refers to no Swift toolchain or candidate CI still being outstanding.
+- Swift CI runs [#93](https://github.com/gagankishoreint-glitch/SpacedOut/actions/runs/51644256572) and [#94](https://github.com/gagankishoreint-glitch/SpacedOut/actions/runs/51644264726) succeeded on docs-only PR heads based on main.
+- PR #16 and #17 changed documentation/configuration only; they did not include the separate candidate source changes described as uncommitted in `docs/RELEASE_READINESS.md`.
+
+### Repro steps
+Compare the exact workflow-run SHAs and changed-file lists with the candidate status described in the execution plan and release-readiness document.
+
+### Expected behavior
+Docs distinguish main-source CI success from candidate-source verification and do not claim tests or manual QA that were not run.
+
+### Proposed fix
+Update only status/evidence statements, link the run URLs and SHAs, and keep candidate and manual Mac QA gates open until their exact evidence exists.
+
+### Acceptance criteria
+- [ ] Successful main-source CI runs are recorded with exact SHA and URL.
+- [ ] No run is presented as validating the separate unpublished candidate.
+- [ ] Stale “no toolchain” statements are revised only where new evidence supersedes them.
+- [ ] Manual Mac QA remains pending until performed.
+
+### Tests required
+Documentation and evidence review; verify workflow run status and changed-file lists.
+
+### Needs-Mac-verify
+No for recording CI evidence; yes for any manual QA result added to release readiness.
+
+### Dependencies
+Build and test the exact 1.0.4 candidate on macOS CI.
+
+### Risk of breaking existing behavior
+Documentation only. The main risk is overstating evidence or accidentally closing a gate that remains open.
+
+## Deferred topics
+
+These stay in the broader backlog and are not included in the first-batch script:
+
+- Adaptive model thresholds, actions, daily pressure limits, and reset controls: defer until current outcomes and real-use data are verified. Synthetic tests cannot establish usefulness.
+- Signing, hardened runtime, and notarization: defer until correctness/QA gates are cleared and maintainer signing inputs are available.
+- Visual redesign, first-run positioning, and five-user promise testing: defer until the current interaction flow is verified and a research script is approved.
+- Shortcut conflicts and menu-bar crowding: defer to the UX validation batch; no repository evidence establishes prevalence.
+- Encryption at rest, title redaction beyond the existing export flow, history/activity-log deletion semantics, and retention policy changes: defer until privacy and persisted-data decisions are approved.
+- Explicit-year slash dates and other low-priority parser feature gaps: defer behind the locale display defect and the candidate verification gate.
+- Concurrency warning cleanup and other minor maintenance items: defer until they affect the current supported Swift toolchain or a verified user scenario.
+
