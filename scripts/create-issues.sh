@@ -91,8 +91,8 @@ while IFS= read -r title; do
     continue
   fi
 
-  found="$(gh issue list --repo "$repo" --state all --search "$title in:title" --json title --jq --arg title "$title" 'any(.[]; .title == $title)')"
-  if [[ "$found" == "true" ]]; then
+  existing_titles="$(gh issue list --repo "$repo" --state all --search "$title in:title" --limit 1000 --json title --jq '.[].title')"
+  if grep -Fxq -- "$title" <<<"$existing_titles"; then
     printf 'Skipping existing issue: %s\n' "$title"
     continue
   fi
