@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Discussions
+    url: https://github.com/gagankishoreint-glitch/SpacedOut/discussions
+    about: Ask a general question or discuss an idea. Availability of Discussions is unverified.
+  - name: Security reporting
+    url: https://github.com/gagankishoreint-glitch/SpacedOut/security/advisories/new
+    about: Report a vulnerability privately when private vulnerability reporting is available.
