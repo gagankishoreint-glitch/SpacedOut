@@ -46,7 +46,7 @@ SpacedOut is being improved in phases. Each phase is merged only after tests pas
 
 Side workstream: a separate "SpacedOut Beta" build with its own data, so testing never touches the stable app.
 
-Progress and decisions are tracked in [docs/SPACEDOUT_1.0_EXECUTION_PLAN.md](docs/SPACEDOUT_PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
+Progress and decisions are tracked in [docs/SPACEDOUT_1.0_EXECUTION_PLAN.md](docs/SPACEDOUT_1.0_EXECUTION_PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
 ## Community and security
 
