@@ -1,5 +1,10 @@
 # SpacedOut
 
+[![Swift CI](https://github.com/gagankishoreint-glitch/SpacedOut/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/gagankishoreint-glitch/SpacedOut/actions/workflows/test.yml)
+
+**Status:** The current 1.0 candidate is not release-ready; see [release readiness](docs/RELEASE_READINESS.md).
+
+
 Timers and scheduled reminders for macOS. Follow a countdown in your menu bar or a floating widget, and choose a notification banner or a full-screen alert when it’s due.
 
 **[Download for macOS](https://github.com/gagankishoreint-glitch/SpacedOut/releases/latest)** · macOS 14 or later
@@ -42,5 +47,11 @@ SpacedOut is being improved in phases. Each phase is merged only after tests pas
 Side workstream: a separate "SpacedOut Beta" build with its own data, so testing never touches the stable app.
 
 Progress and decisions are tracked in [docs/SPACEDOUT_PLAN.md](docs/SPACEDOUT_PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
+
+## Community and security
+
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
 
 [MIT License](LICENSE)
