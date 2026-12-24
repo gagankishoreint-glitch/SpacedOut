@@ -13,7 +13,7 @@ Establish CI evidence for the candidate before treating source-reviewed changes 
 ### Evidence
 - `docs/RELEASE_READINESS.md:3` says source work has not been compiled or run.
 - `docs/RELEASE_READINESS.md:43-49` lists compilation, test execution, and CI on the exact SHA as release blockers.
-- `.github/workflows/test.yml:1-26` runs `swift build` and `swift test` on macOS 15.
+- `.github/workflows/test.yml:1-23` runs `swift build` and `swift test` on macOS 15.
 
 ### Repro steps
 1. Publish an authorized candidate ref.
@@ -51,7 +51,7 @@ Confirm locale-sensitive slash-date interpretation and invalid-date rejection on
 - `docs/BACKLOG.md:9-13` records B1 and its intended locale behavior.
 - `docs/BACKLOG.md:54-58` records B8 and the round-trip validation source change.
 - `Sources/SpacedOutCore/QuickInputParser.swift:135-158` contains date-range fallback handling.
-- `Tests/SpacedOutCoreTests/QuickInputParserTests.swift` contains B1/B8 regressions (line range not independently retrieved).
+- `Tests/SpacedOutCoreTests/QuickInputParserTests.swift:90-138` contains B1/B8 regressions.
 
 ### Repro steps
 1. Parse ambiguous `12/01 14:00` with en_US and en_GB locales.
@@ -396,7 +396,7 @@ Complete runtime verification for damaged state recovery and document a safe bac
 ### Evidence
 - `docs/RELEASE_READINESS.md:93-97` specifies bundle and corrupt-file runtime checks.
 - `docs/PHASE2_MANUAL_QA.md:90-99` includes damaged-file and storage checks.
-- `Sources/SpacedOutCore/Persistence.swift` implements the JSON store (source reviewed; runtime behavior unverified).
+- `Sources/SpacedOutCore/Persistence.swift:61-123` implements the JSON store (source reviewed; runtime behavior unverified).
 
 ### Repro steps
 1. Back up state.json.
@@ -548,7 +548,7 @@ Define a minimal, privacy-reviewed event record before any adaptive model uses h
 ### Evidence
 - `docs/SPACEDOUT_1.0_EXECUTION_PLAN.md:47-52` separates outcomes, privacy, adaptive insights, and actions.
 - `Sources/SpacedOutCore/Models.swift:58-60` contains event timing fields.
-- `docs/PHASE7_ADAPTIVE_INSIGHTS.md` (line range not independently retrieved) describes read-only insights and provisional thresholds.
+- `docs/PHASE7_ADAPTIVE_INSIGHTS.md:1-5,69-83` describes read-only insights and provisional thresholds.
 
 ### Repro steps
 Review which fields are recorded at alert submission, first action, start, snooze, skip, and completion.
@@ -584,7 +584,7 @@ Keep any future adaptive suggestions optional, explainable, bounded, and resetta
 
 ### Evidence
 - `docs/SPACEDOUT_1.0_EXECUTION_PLAN.md:47-52` places read-only insights before actions.
-- `docs/PHASE7_ADAPTIVE_INSIGHTS.md` (line range not independently retrieved) contains provisional model thresholds.
+- `docs/PHASE7_ADAPTIVE_INSIGHTS.md:69-83` contains provisional model thresholds.
 - `docs/BACKLOG.md:270-278` notes adaptive insight implementation is source-reviewed, not verified.
 
 ### Repro steps
