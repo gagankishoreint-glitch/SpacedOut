@@ -50,8 +50,11 @@ Progress and decisions are tracked in [docs/SPACEDOUT_1.0_EXECUTION_PLAN.md](doc
 
 ## Community and security
 
+- [Support](SUPPORT.md)
 - [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
+- [Project governance](GOVERNANCE.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md)
+- [GitHub Foundations repository map](docs/GITHUB_FOUNDATIONS_MAP.md)
 
 [MIT License](LICENSE)
