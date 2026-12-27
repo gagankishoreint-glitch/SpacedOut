@@ -169,10 +169,10 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         return max(0, helpStartChosenAt.addingTimeInterval(Self.helpStartDurationSeconds).timeIntervalSince(now))
     }
 
-    public func formattedTargetDate(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
+    public func formattedTargetDate(relativeTo now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
         let timeFmt = DateFormatter()
         timeFmt.calendar = calendar
-        timeFmt.locale = Locale.current
+        timeFmt.locale = locale
         timeFmt.dateStyle = .none
         timeFmt.timeStyle = .short
         let timePart = timeFmt.string(from: targetDate)
@@ -186,7 +186,7 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         }
         let dateFmt = DateFormatter()
         dateFmt.calendar = calendar
-        dateFmt.locale = Locale.current
+        dateFmt.locale = locale
         dateFmt.setLocalizedDateFormatFromTemplate("MMM d")
         return "\(dateFmt.string(from: targetDate)), \(timePart)"
     }
