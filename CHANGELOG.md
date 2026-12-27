@@ -4,7 +4,7 @@ All notable user-facing changes that are documented in the repository are record
 
 ## [Unreleased]
 
-- No released changes recorded yet.
+- Quick-input previews and reminder dates now use the supplied locale for dates and times. The default remains the system locale.
 
 ## [1.0.3]
 

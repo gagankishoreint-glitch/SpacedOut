@@ -263,6 +263,24 @@ final class QuickInputParserTests: XCTestCase {
             .clockTime(targetDate: makeDate(year: 2026, month: 12, day: 1, hour: 14, minute: 0), secondsFromNow: 10 * 86400 + 4 * 3600)
         )
     }
+
+    func testPreviewAndTargetDateUseSuppliedLocale() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 14)))
+        let target = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 14)))
+        let item = ReminderItem(title: "task", durationSeconds: 4 * 86400, createdAt: now, targetDate: target)
+
+        for (identifier, day) in [("en_US", "Nov 25"), ("en_GB", "25 Nov")] {
+            let locale = Locale(identifier: identifier)
+            let parsed = QuickInputParser.parse("25/11 14:00 task", now: now, calendar: calendar, locale: locale)
+            let time = target.formatted(.dateTime.locale(locale).hour().minute())
+
+            XCTAssertEqual(parsed.target, .clockTime(targetDate: target, secondsFromNow: 4 * 86400))
+            XCTAssertEqual(parsed.previewBadge(at: now, calendar: calendar, locale: locale), "\(day) \(time) · in 4d")
+            XCTAssertEqual(item.formattedTargetDate(relativeTo: now, calendar: calendar, locale: locale), "\(day), \(time)")
+        }
+    }
+
     func testSlashDateAmbiguousOrderFollowsExplicitLocale() {
         let now = makeDate(year: 2026, month: 11, day: 21, hour: 10, minute: 0)
         let cases: [(identifier: String, year: Int, month: Int, day: Int)] = [

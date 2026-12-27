@@ -37,17 +37,17 @@ public struct ParsedReminderInput: Equatable, Sendable {
         }
     }
 
-    public func previewBadge(at now: Date, calendar: Calendar = .current) -> String {
+    public func previewBadge(at now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         if let previewNotice, case .duration(let seconds) = target {
             return "\(previewNotice) · \(Self.humanDuration(seconds))"
         }
         switch target {
         case .duration(let seconds):
             let targetDate = now.addingTimeInterval(TimeInterval(seconds))
-            return "\(Self.humanDuration(seconds)) · \(Self.formatTarget(targetDate, relativeTo: now, calendar: calendar))"
+            return "\(Self.humanDuration(seconds)) · \(Self.formatTarget(targetDate, relativeTo: now, calendar: calendar, locale: locale))"
         case .clockTime(let date, let secondsFromNow):
             let prefix = calendar.isDate(date, inSameDayAs: now) ? "At " : ""
-            return "\(prefix)\(Self.formatTarget(date, relativeTo: now, calendar: calendar)) · in \(Self.humanDuration(secondsFromNow))"
+            return "\(prefix)\(Self.formatTarget(date, relativeTo: now, calendar: calendar, locale: locale)) · in \(Self.humanDuration(secondsFromNow))"
         }
     }
 
@@ -67,10 +67,10 @@ public struct ParsedReminderInput: Equatable, Sendable {
         return "\(mins)m"
     }
 
-    private static func formatTarget(_ date: Date, relativeTo now: Date, calendar: Calendar) -> String {
+    private static func formatTarget(_ date: Date, relativeTo now: Date, calendar: Calendar, locale: Locale) -> String {
         let timeFmt = DateFormatter()
         timeFmt.calendar = calendar
-        timeFmt.locale = Locale.current
+        timeFmt.locale = locale
         timeFmt.timeStyle = .short
         timeFmt.dateStyle = .none
         let timePart = timeFmt.string(from: date)
@@ -84,7 +84,7 @@ public struct ParsedReminderInput: Equatable, Sendable {
         }
         let dateFmt = DateFormatter()
         dateFmt.calendar = calendar
-        dateFmt.locale = Locale.current
+        dateFmt.locale = locale
         dateFmt.setLocalizedDateFormatFromTemplate("MMM d")
         return "\(dateFmt.string(from: date)) \(timePart)"
     }
