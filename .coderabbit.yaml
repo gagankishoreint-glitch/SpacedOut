@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+inheritance: false
+reviews:
+  profile: chill
+  auto_review:
+    drafts: false
+    base_branches:
+      - main
+  path_instructions:
+    - path: "Sources/SpacedOutCore/**/*.swift"
+      instructions: |
+        Review state transitions, timer arithmetic, date and calendar handling, locale propagation, persistence compatibility, and deterministic behavior.
+        Check that time-dependent logic uses injected clocks or explicit reference times where the surrounding design supports them.
+        Flag assumptions that turn elapsed wall-clock time into focus time, or infer intent, motivation, emotion, or task quality from reminder outcomes.
+        Require regression tests for behavioral changes and preserve existing outcome semantics.
+    - path: "Sources/SpacedOutApp/**/*.swift"
+      instructions: |
+        Review SwiftUI and AppKit lifecycle behavior, notification actions, keyboard support, VoiceOver labels, focus handling, and multi-window state.
+        Check that private reasons and reminder content are not exposed in notification banners, logs, screenshots, or external sync payloads.
+        Treat Complete, Skip, Not now, and Start 2 min as distinct actions. Flag changes that silently alter their semantics.
+        Do not recommend adding analytics, telemetry, network calls, or new dependencies without an explicit project decision.
+    - path: "Tests/**/*.swift"
+      instructions: |
+        Check that tests assert observable behavior, cover boundary and failure cases, and use deterministic dates and clocks.
+        Flag weakened, deleted, skipped, or overly broad assertions. For bug fixes, look for a regression test that would fail before the fix.
+        Keep fixtures synthetic and free of private reminder content.
+    - path: ".github/workflows/**"
+      instructions: |
+        Review least-privilege permissions, untrusted pull request input, action pinning and version changes, secret exposure, and whether workflows execute code from forks safely.
+        Flag broad write permissions and unsafe use of pull_request_target. Do not suggest automatically approving external workflow runs.
+    - path: "docs/**/*.md"
+      instructions: |
+        Check that documentation matches the implementation and clearly distinguishes implemented, proposed, source-reviewed, CI-tested, and manually verified behavior.
+        Flag unsupported claims, stale instructions, privacy overclaims, and ambiguous acceptance criteria.

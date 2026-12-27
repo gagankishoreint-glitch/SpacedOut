@@ -1,0 +1,67 @@
+name: Product research feedback
+description: Share feedback about how a SpacedOut interaction worked for you
+title: "[Research feedback]: "
+labels: ["question", "ux"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is a public issue.** Share only feedback about the product interaction. Do not include names, private reminder titles, personal schedules, health information, or other sensitive details. Participation is optional; you can close the form at any time.
+  - type: dropdown
+    id: interaction
+    attributes:
+      label: Which interaction are you commenting on?
+      options:
+        - Quick capture
+        - Scheduling a reminder
+        - Notification or full-screen alert
+        - Complete, Skip, or Not now
+        - Start 2 min / first step
+        - Floating widget or menu bar
+        - History or adaptive insights
+        - Settings or integrations
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: reaction
+    attributes:
+      label: How did the interaction feel to you?
+      description: This is optional self-reported feedback, not a psychological assessment.
+      options:
+        - Helpful
+        - Neutral
+        - Poorly timed
+        - Too disruptive
+        - Confusing
+        - Not relevant to my situation
+        - Prefer not to say
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: What was happening in the app when you experienced this?
+      description: Describe the product context, not private details about your task or personal life.
+      placeholder: "For example, the reminder appeared while another app was in full-screen mode."
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect, and what happened instead?
+      validations:
+        required: true
+  - type: textarea
+    id: improvement
+    attributes:
+      label: What change, if any, would have made the interaction better?
+      validations:
+        required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I have not included private reminder content, identifying information, or sensitive personal details.
+          required: true
