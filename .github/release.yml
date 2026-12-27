@@ -1,0 +1,26 @@
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - question
+      - wontfix
+  categories:
+    - title: "Features"
+      labels:
+        - enhancement
+    - title: "Bug fixes"
+      labels:
+        - bug
+    - title: "Tests and CI"
+      labels:
+        - tests
+        - ci
+    - title: "Documentation and maintenance"
+      labels:
+        - docs
+        - documentation
+        - dependencies
+    - title: "Other changes"
+      labels:
+        - "*"
