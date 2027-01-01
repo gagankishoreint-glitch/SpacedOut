@@ -1,333 +1,291 @@
+<div align="center">
+
+<!-- TODO: add logo, e.g. <img src="AppResources/logo.png" width="120" alt="SpacedOut logo"> -->
+
 # SpacedOut
 
+**A quieter way to return to what matters.**
+
+A native macOS app for countdowns, scheduled reminders, and intentional task initiation.
+
 [![Swift CI](https://github.com/gagankishoreint-glitch/SpacedOut/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/gagankishoreint-glitch/SpacedOut/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/gagankishoreint-glitch/SpacedOut?include_prereleases&label=release)](https://github.com/gagankishoreint-glitch/SpacedOut/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-5.10%2B-orange)](https://www.swift.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
 
-**A native macOS application for timers, scheduled reminders, and intentional task initiation.**
+[**Download**](https://github.com/gagankishoreint-glitch/SpacedOut/releases/latest) ·
+[**Documentation**](docs/) ·
+[**Report a bug**](https://github.com/gagankishoreint-glitch/SpacedOut/issues/new/choose) ·
+[**Contributing**](CONTRIBUTING.md)
 
-SpacedOut brings countdowns, scheduled reminders, and lightweight task initiation into the macOS environment. It combines quick capture, a floating widget, contextual notifications, and a history system without requiring users to manage another complicated workspace.
+<!-- TODO: add a short demo GIF here showing ⌥ Space → quick capture → notification -->
+<!-- ![SpacedOut demo](docs/images/demo.gif) -->
 
-The project is also exploring how reminder interactions can inform more useful, explainable, and privacy-conscious experiences.
-
-**[Download SpacedOut](https://github.com/gagankishoreint-glitch/SpacedOut/releases/latest)** · **[Documentation](docs/)** · **[Report an issue](https://github.com/gagankishoreint-glitch/SpacedOut/issues)**
+</div>
 
 ---
 
-## Overview
+## Table of contents
 
-SpacedOut is designed around a simple interaction:
+- [Why SpacedOut](#why-spacedout)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Building from source](#building-from-source)
+- [Architecture](#architecture)
+- [Privacy and data handling](#privacy-and-data-handling)
+- [Research principles](#research-principles)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Community](#community)
+- [License](#license)
 
-Capture something you want to do, decide when it matters, and have a lightweight way to return to it.
+---
 
-Rather than building another comprehensive task manager, SpacedOut focuses on the moment between remembering something and actually beginning it.
+## Why SpacedOut
 
-### Features
+Most reminder apps stop at the alarm. Most task managers expect you to organize an entire workspace first.
 
-| Feature | Description |
+SpacedOut focuses on the gap in between: **the moment between remembering something and actually starting it.**
+
+Capture it in a keystroke, decide when it matters, and get a lightweight nudge to return to it, with a clear way to complete, skip, defer, or begin it with a small first step.
+
+> It is not another comprehensive task manager. It is a small, explicit tool for beginning things.
+
+---
+
+## Features
+
+| | Feature | What it does |
+|:-:|---|---|
+| ⚡ | **Quick capture** | Create countdowns and scheduled reminders with natural-language input. |
+| ⌨️ | **Global shortcut** | Open or hide the floating widget from anywhere with `⌥ Space`. |
+| 🪟 | **Floating widget** | Keep active timers and reminders visible on the desktop. |
+| ⏰ | **Scheduled reminders** | Schedule a reminder for a specific time. |
+| 🔔 | **Notification actions** | Respond to reminders through explicit, distinct actions. |
+| 🧘 | **Quiet start** | Begin with an optional two-minute countdown instead of committing to the task. |
+| 🪜 | **First steps** | Attach a concrete, optional starting action to any reminder. |
+| 🔒 | **Private reasons** | Keep extra context inside the app, out of notification banners and Apple sync. |
+| 🗂️ | **History** | Review recorded reminder outcomes and activity. |
+| 📊 | **Adaptive insights** | Read descriptive summaries of your retained history, with sample sizes and explanations. |
+| 🍎 | **Apple integration** | Connect supported Apple Reminders and Calendar workflows. |
+| 🛠️ | **Data management** | Configure retention, review history, export data, and reset the app. |
+
+> Feature availability and verification status are tracked in the [release readiness record](docs/RELEASE_READINESS.md). Presence in source code does not by itself mean a feature is release-ready.
+
+---
+
+## How it works
+
+SpacedOut uses a small set of **explicit actions** instead of treating every reminder as a binary done/not-done event. Each action means something different, and those meanings are kept separate in history and analytics.
+
+| Action | Meaning | Recorded as |
+|---|---|---|
+| **Complete** | You did the thing. | Completion |
+| **Skip** | You chose not to do it this time. | Skip |
+| **Not now** | Not yet. Try again later. | Reschedule |
+| **Start 2 min** | Begin a short quiet countdown using the optional first step. | Quiet start |
+
+A "Skip" records that you skipped. It does not record *why*, and SpacedOut does not guess.
+
+---
+
+## Installation
+
+### Download (recommended)
+
+1. Download the latest `SpacedOut.dmg` from the [Releases page](https://github.com/gagankishoreint-glitch/SpacedOut/releases/latest).
+2. Open the disk image and drag **SpacedOut** into **Applications**.
+3. Launch SpacedOut.
+
+**Requires macOS 14 (Sonoma) or later.**
+
+> **Note on notarization:** current releases are not yet notarized by Apple. If macOS blocks the first launch, open **System Settings → Privacy & Security**, find the SpacedOut message, and choose **Open Anyway**. Only do this if you trust the build you downloaded. Verify the release source before running it.
+
+---
+
+## Getting started
+
+### 1. Capture something
+
+Press **`⌥ Space`** anywhere to open the quick capture widget.
+
+| You type | SpacedOut does |
 |---|---|
-| Quick capture | Create countdowns and scheduled reminders using natural-language input. |
-| Global shortcut | Open or hide the floating widget with `⌥ Space`. |
-| Floating widget | Keep active timers and reminders accessible from the desktop. |
-| Scheduled reminders | Schedule reminders for a specific time. |
-| Notification actions | Respond to reminders through explicit actions. |
-| Quiet start | Begin with an optional two-minute countdown. |
-| First steps | Attach an optional concrete starting action to a reminder. |
-| Private reasons | Keep additional context inside the application rather than notification banners or Apple sync. |
-| History | Review recorded reminder outcomes and activity. |
-| Adaptive insights | Explore descriptive summaries of retained reminder history. |
-| Apple integration | Connect supported Apple Reminders and Calendar workflows. |
-| Data management | Configure retention, review history, export information, and reset application data. |
+| `Short Break 4m` | Starts a four-minute countdown. |
+| `Application form tmr 9am` | Schedules a reminder for tomorrow at 9 AM. |
 
-Feature availability and verification status should be checked against the current release documentation.
+Press **Return** to create it. Press **`⌥ Space`** again to hide the widget.
 
-## Interaction model
+### 2. Respond when it's due
 
-SpacedOut uses a small set of explicit actions rather than treating every reminder as a binary completed/not-completed event.
+When a reminder fires, choose what fits:
 
-- **Complete** — Record that the reminder was completed.
-- **Skip** — Record that the reminder was skipped.
-- **Not now** — Reschedule the reminder.
-- **Start 2 min** — Begin a short quiet countdown using the optional first step.
+- **Complete** or **Skip** to close it out.
+- **Not now** to reschedule.
+- **Start 2 min** to begin a quiet countdown. This lets you start without marking the task as done.
 
-These actions have different meanings and must remain distinct in history and analytics.
-
-## Quick start
-
-### Installation
-
-1. Download the latest release.
-2. Open `SpacedOut.dmg`.
-3. Move SpacedOut into Applications.
-4. Launch the application.
-
-macOS 14 or later is required.
-
-**Distribution note:** Published releases are currently not notarized. If macOS blocks the initial launch, review the security warning and only proceed if you trust the downloaded application.
-
-### Quick capture
-
-Press:
-
-`⌥ Space`
-
-Examples:
-
-| Input | Intended action |
-|---|---|
-| `Short Break 4m` | Start a four-minute countdown. |
-| `Application form tmr 9am` | Schedule a reminder for tomorrow at 9 AM. |
-
-Press Return to create the reminder.
-
-### Starting a reminder
-
-When a reminder becomes due, users can choose how to respond.
-
-An optional first step provides a smaller starting action. The two-minute quiet start allows the user to begin without immediately recording the task as completed.
-
-A private reason can provide additional context in the application alert. It is not intended for notification banners or Apple sync destinations.
+If you added a **first step**, it appears as the starting point. If you added a **private reason**, it shows in the in-app alert only.
 
 ---
 
-## Product direction
+## Building from source
 
-SpacedOut is being developed around four connected areas.
+### Requirements
 
-### 1. Interaction reliability
+- macOS 14 or later
+- Swift tools 5.10 or later
+- Xcode 15.3 or later (for the application build workflow)
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) (optional, for Xcode project generation)
 
-Reliable timers, scheduling, notification delivery, state transitions, and persistence.
+### Common tasks
 
-### 2. Task initiation
+| Task | Swift | Make |
+|---|---|---|
+| Build | `swift build` | `make build` |
+| Run tests | `swift test` | `make test` |
+| Launch the app | | `make run` |
+| Build the `.app` bundle | | `make app` |
+| Create a disk image | | `make dmg` |
+| Generate an Xcode project | | `make xcode` |
 
-Explore how optional first steps and low-pressure countdowns can make reminder interactions more useful.
-
-### 3. Evidence-driven insights
-
-Develop descriptive summaries from recorded events, with explicit sample sizes, coverage, and explanations.
-
-### 4. Privacy-conscious adaptation
-
-Investigate whether voluntarily supplied feedback can support better user-controlled suggestions without inferring personal characteristics or emotional states.
-
-**Important:** The latter research directions are not claims of completed functionality. They are active areas of investigation.
-
-## Research principles
-
-The project follows several constraints:
-
-- Application-recorded events must be distinguishable from user-reported feedback.
-- Skipping a reminder does not establish why someone skipped it.
-- Elapsed wall-clock time must not be described as focus time.
-- Missing information must not be interpreted as a negative response.
-- Small samples must not produce confident conclusions.
-- Suggestions must remain distinguishable from recorded facts.
-- No psychological diagnosis, personality profiling, or motivational scoring.
-- No automatic behavioural changes without explicit user control and evidence.
-
-The intention is to build software that understands the limits of its own data.
+Detailed build and release requirements are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
-## Technical architecture
+## Architecture
 
-SpacedOut is built using Swift and native macOS technologies.
-
-The repository separates application presentation and system integration from reusable timer and data logic.
+SpacedOut separates **reusable timer and data logic** from **presentation and system integration**. The core can be built and tested without the UI.
 
 ```text
 SpacedOut/
-│
 ├── Sources/
-│   ├── SpacedOutCore/
+│   ├── SpacedOutCore/            # Pure logic: models, parsing, timers, persistence, analytics
 │   │   ├── TimerEngine.swift
 │   │   ├── Models.swift
 │   │   ├── Persistence.swift
 │   │   ├── QuickInputParser.swift
-│   │   ├── AdaptiveInsights.swift
-│   │   └── ...
-│   │
-│   └── SpacedOutApp/
+│   │   └── AdaptiveInsights.swift
+│   └── SpacedOutApp/             # SwiftUI + AppKit: views, services, windows, lifecycle
 │       ├── AppCoordinator.swift
 │       ├── Views/
 │       ├── Services/
 │       └── Windows/
-│
 ├── Tests/
 │   └── SpacedOutCoreTests/
-│
 ├── AppResources/
-│
 ├── docs/
-│
 ├── .github/
-│
 ├── Package.swift
 └── Makefile
 ```
 
-### Core responsibilities
-
 | Component | Responsibility |
 |---|---|
 | `SpacedOutCore` | Models, parsing, timer state, persistence, and analytical policies. |
-| `SpacedOutApp` | SwiftUI presentation, AppKit integration, notifications, and application lifecycle. |
+| `SpacedOutApp` | SwiftUI presentation, AppKit integration, notifications, lifecycle. |
 | `TimerEngine` | Reminder evaluation and state transitions. |
 | `AppCoordinator` | Coordinates application state and system services. |
-| `AtomicJSONStore` | Local JSON persistence and recovery handling. |
+| `AtomicJSONStore` | Local JSON persistence with recovery handling. |
 | `AdaptiveInsights` | Deterministic, read-only analytical calculations. |
 
-See [Architecture documentation](docs/ARCHITECTURE.md).
-
----
-
-## Development
-
-### Requirements
-
-- macOS 14 or later.
-- Swift tools 5.10 or later.
-- Xcode 15.3 or later for the documented application build workflow.
-- XcodeGen for the optional Xcode project generation workflow.
-
-### Clone
-
-```bash
-git clone https://github.com/gagankishoreint-glitch/SpacedOut.git
-cd SpacedOut
-```
-
-### Build
-
-```bash
-swift build
-```
-
-Or:
-
-```bash
-make build
-```
-
-### Run tests
-
-```bash
-swift test
-```
-
-Or:
-
-```bash
-make test
-```
-
-### Launch the application
-
-```bash
-make run
-```
-
-### Build a macOS application bundle
-
-```bash
-make app
-```
-
-### Create a disk image
-
-```bash
-make dmg
-```
-
-### Generate an Xcode project
-
-```bash
-make xcode
-```
-
-The exact build and release requirements are documented in [CONTRIBUTING.md](CONTRIBUTING.md).
+📖 Full details: [Architecture documentation](docs/ARCHITECTURE.md)
 
 ---
 
 ## Privacy and data handling
 
-SpacedOut is designed around local application data.
+SpacedOut is designed around **local application data**. Reminders and history are stored as JSON in the user's Application Support directory. Nothing is sent to a server by the app itself.
 
-Its existing architecture uses JSON persistence in the user's Application Support directory.
+We think it's important to be clear about the current limits:
 
-The current privacy model has important limitations:
+- ⚠️ Local JSON storage is **plaintext**.
+- ⚠️ Encryption at rest and explicit file protection are **not yet implemented**.
+- Reminder history and activity are subject to configurable **retention policies**.
+- Exports should be reviewed for whether reminder titles are included.
+- Apple integrations have **separate permission and sync implications**, handled by those services.
 
-- Local JSON storage is plaintext.
-- Encryption at rest and explicit file protection are not implemented.
-- Reminder history and activity data are subject to configured retention policies.
-- Export workflows require consideration of whether reminder titles should be included.
-- Apple integrations have separate permission and synchronization implications.
+Local storage alone does not guarantee confidentiality. SpacedOut does not claim that it does.
 
-The project does not claim that local storage alone guarantees confidentiality.
-
-For further details:
-
+📖 Read more:
 - [Data inventory](docs/PHASE5_DATA_INVENTORY.md)
 - [Privacy and retention](docs/PHASE5_PRIVACY_RETENTION.md)
 - [Integration audit](docs/PHASE8_INTEGRATION_AUDIT.md)
 
 ---
 
+## Research principles
+
+SpacedOut is exploring how reminder interactions can inform more useful, explainable, and privacy-conscious experiences. That exploration follows a few hard constraints:
+
+- **Recorded events are not feedback.** Application-recorded events stay distinguishable from user-reported input.
+- **Skips are not explanations.** A skip does not establish why someone skipped.
+- **Wall-clock time is not focus time.** Elapsed time is never presented as focus.
+- **Missing data is not a negative.** Absence of information is never read as a negative response.
+- **Small samples don't get confident conclusions.** Insights expose sample size and coverage.
+- **Suggestions are labeled as suggestions.** They stay distinguishable from recorded facts.
+- **No profiling.** No psychological diagnosis, personality profiling, or motivational scoring.
+- **No silent behavior changes.** Any adaptation requires explicit user control and evidence.
+
+> The intention is to build software that understands the limits of its own data.
+
+**Status:** The research directions below are active investigations, not shipped claims.
+
+---
+
 ## Roadmap
 
-Development is organized around correctness first, followed by research-backed improvements.
+Development is ordered **correctness first**, then research-backed improvements.
 
-| Area | Direction |
-|---|---|
-| Reliability | Verify timer transitions, notification handling, persistence, and recovery. |
-| Locale support | Improve date formatting and calendar boundary coverage. |
-| Interaction | Improve first-step guidance and reminder controls. |
-| Research | Study how people understand and respond to reminders. |
-| Feedback | Investigate optional, privacy-conscious reaction collection. |
-| Analytics | Validate adaptive insight thresholds and evidence quality. |
-| Accessibility | Improve keyboard navigation and VoiceOver behavior. |
-| Distribution | Improve application packaging, signing, and notarization. |
+| Area | Direction | Status |
+|---|---|---|
+| 🧪 **Reliability** | Verify timer transitions, notification handling, persistence, and recovery. | In progress |
+| 🌍 **Locale** | Improve date formatting and calendar boundary coverage. | Planned |
+| 🪜 **Interaction** | Improve first-step guidance and reminder controls. | Planned |
+| 📊 **Analytics** | Validate adaptive insight thresholds and evidence quality. | Research |
+| 💬 **Feedback** | Investigate optional, privacy-conscious reaction collection. | Research |
+| ♿ **Accessibility** | Improve keyboard navigation and VoiceOver behavior. | Planned |
+| 📦 **Distribution** | Improve packaging, signing, and notarization. | Planned |
 
-Research and implementation are tracked through [GitHub Issues](https://github.com/gagankishoreint-glitch/SpacedOut/issues).
+<!-- Update the Status column as items move. Track details in GitHub Issues. -->
 
-The project distinguishes between implemented, source-reviewed, tested, and manually verified functionality. A feature being present in source code does not automatically mean it is release-ready.
-
-See the [release readiness record](docs/RELEASE_READINESS.md) before relying on a release candidate.
+Track work in [GitHub Issues](https://github.com/gagankishoreint-glitch/SpacedOut/issues). Before relying on a release candidate, read the [release readiness record](docs/RELEASE_READINESS.md).
 
 ---
 
 ## Contributing
 
-Contributions are welcome.
+Contributions are welcome. SpacedOut uses a focused, issue-driven process.
 
-SpacedOut uses a focused, issue-driven contribution process.
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [GOVERNANCE.md](GOVERNANCE.md).
+2. Search existing issues.
+3. Discuss substantial changes before writing code.
+4. Open a focused pull request with tests and verification details.
 
-Before starting:
+Please preserve existing test coverage, persistence compatibility, accessibility, and privacy constraints. Automated review tools supplement maintainer review; they don't replace it.
 
-1. Read [CONTRIBUTING.md](CONTRIBUTING.md).
-2. Review [GOVERNANCE.md](GOVERNANCE.md).
-3. Search existing issues.
-4. Discuss substantial changes before beginning implementation.
-5. Submit a focused pull request with tests and verification details.
+### Good first contributions
 
-Contributors are expected to preserve existing test coverage, persistence compatibility, accessibility, and privacy constraints.
+Look for issues labeled [`good first issue`](https://github.com/gagankishoreint-glitch/SpacedOut/labels/good%20first%20issue) or [`help wanted`](https://github.com/gagankishoreint-glitch/SpacedOut/labels/help%20wanted).
 
-Automated review tools supplement rather than replace maintainer review.
+---
 
-### Community documentation
+## Community
 
-- [Contribution guidelines](CONTRIBUTING.md)
-- [Project governance](GOVERNANCE.md)
-- [Support](SUPPORT.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [Security policy](SECURITY.md)
+| | |
+|---|---|
+| 📖 Documentation | [docs/](docs/) |
+| 🤝 Contribution guide | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| 🏛️ Governance | [GOVERNANCE.md](GOVERNANCE.md) |
+| 🆘 Support | [SUPPORT.md](SUPPORT.md) |
+| 📜 Code of Conduct | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
+| 🔐 Security policy | [SECURITY.md](SECURITY.md) |
+| 🐞 Report a bug | [Open an issue](https://github.com/gagankishoreint-glitch/SpacedOut/issues/new/choose) |
 
-### Report an issue
-
-[Open an issue](https://github.com/gagankishoreint-glitch/SpacedOut/issues/new/choose)
-
-For security vulnerabilities, follow the private reporting instructions in [SECURITY.md](SECURITY.md).
+**Security vulnerabilities:** do not open a public issue. Follow the private reporting instructions in [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -337,6 +295,11 @@ SpacedOut is released under the [MIT License](LICENSE).
 
 ---
 
-**SpacedOut**
+<div align="center">
 
-*A quieter way to return to what matters.*
+If SpacedOut helps you return to things that matter, consider giving it a ⭐
+
+**SpacedOut** · *A quieter way to return to what matters.*
+
+</div>
+```
